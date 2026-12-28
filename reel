@@ -1,0 +1,3 @@
+#!/bin/sh
+D="$(cd "$(dirname "$0")" && pwd)"
+PYTHONUTF8=1 HF_HUB_OFFLINE=1 exec "$D/.venv/Scripts/python.exe" "$(cygpath -m "$D")/scripts/reel.py" "$@"

@@ -1,0 +1,19 @@
+{
+ "vocabulario": [],
+ "subtitulos": {"modo": "frase", "fuente": "Segoe UI Semibold", "tamano": 82, "color": "#FFFFFF", "resaltado": "#FFD400", "borde": "#101010", "grosor_borde": 2.5, "sombra": 0.5, "mayusculas": false, "palabras": 5, "caracteres": 20, "margen_inferior": 580},
+ "gancho": {"fuente": "Cambria Bold", "tamano": 92, "margen_superior": 300},
+ "textos": {
+  "margen_izquierdo": 90, "interlinea": 0.92,
+  "fecha": {"fuente": "Cambria Bold", "tamano": 118, "y": 280},
+  "nombre": {"fuente": "Segoe UI Semibold", "tamano": 80, "fuente2": "Segoe UI", "tamano2": 58, "y": 1100},
+  "dato": {"fuente": "Cambria Bold", "tamano": 118, "fuente2": "Segoe UI", "tamano2": 58, "y": 300}
+ },
+ "audio": {"reduccion_ruido": 10},
+ "formatos": {
+  "horizontal": {
+   "subtitulos": {"tamano": 74, "palabras": 8, "caracteres": 36, "margen_inferior": 90, "grosor_borde": 1.5},
+   "gancho": {"tamano": 104, "margen_superior": 110},
+   "textos": {"margen_izquierdo": 160, "fecha": {"tamano": 116, "y": 110}, "nombre": {"tamano": 80, "tamano2": 58, "y": 860}, "dato": {"tamano": 116, "tamano2": 58, "y": 110}}
+  }
+ }
+}

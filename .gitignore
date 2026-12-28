@@ -1,0 +1,26 @@
+node_modules/
+.venv/
+bin/
+modelos/
+__pycache__/
+# Material y datos personales: nunca van al repositorio
+proyectos/*
+!proyectos/.gitkeep
+biblioteca/
+marca/musica/*
+*.mp4
+*.mov
+*.mkv
+*.m4v
+*.avi
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.heic
+!marca/musica/.gitkeep
+revisiones/

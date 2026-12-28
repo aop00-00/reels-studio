@@ -1,0 +1,4 @@
+#!/bin/sh
+# HyperFrames local, sin telemetría y sin dejar Chrome abierto 5 minutos después de check
+D="$(cd "$(dirname "$0")" && pwd)"
+HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_WARM_CHECK=1 DO_NOT_TRACK=1 exec "$D/node_modules/.bin/hyperframes" "$@"

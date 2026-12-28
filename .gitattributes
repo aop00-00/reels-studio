@@ -1,0 +1,4 @@
+# Scripts de shell: siempre LF, o fallan al clonar en Windows
+reel text eol=lf
+hf text eol=lf
+*.sh text eol=lf
