@@ -164,22 +164,23 @@ def pcm(f, ini, muestras):
     return out
 
 
-def cola_real(f, w, limite):
-    """La transcripción suele cerrar la palabra antes de tiempo: busca dónde se apaga de verdad la voz."""
+@functools.cache
+def cola_real(f, cierre, limite):
+    """La transcripción suele cerrar la palabra antes de tiempo (cierre): busca dónde se apaga de verdad la voz."""
     import numpy as np
     paso = SR // 50
-    ini = max(0, w["f"] - 0.25)
+    ini = max(0, cierre - 0.25)
     x = pcm(f, ini, int((limite - ini) * SR))
     n = len(x) // paso
     if n < 2:
-        return w["f"]
+        return cierre
     e = np.sqrt((x[:n * paso].mean(1).reshape(n, paso) ** 2).mean(1))
-    k0 = min(n - 1, round((w["f"] - ini) * 50))
+    k0 = min(n - 1, round((cierre - ini) * 50))
     ref = e[:k0 + 1].max()
     for k in range(k0, n):
         if e[k] < ref * 0.08:
-            return max(w["f"], ini + k / 50)
-    return w["f"]  # nunca baja: es ruido de fondo, no voz
+            return max(cierre, ini + k / 50)
+    return cierre  # nunca baja: es ruido de fondo, no voz
 
 
 def tramos(plan, p, guardar=()):
@@ -210,7 +211,7 @@ def tramos(plan, p, guardar=()):
             sigue = todas[ks[-1] + 1]["i"] if ks[-1] + 1 < len(todas) else dur
             ini = min(pal[0]["i"], max(previa, min(ini, pal[0]["i"] - antes)))
             tope = max(pal[-1]["f"], min(sigue, dur))
-            real = cola_real(f, pal[-1], min(tope, pal[-1]["f"] + 0.4))
+            real = cola_real(f, pal[-1]["f"], min(tope, pal[-1]["f"] + 0.4))
             fin = min(tope, max(fin, real + aire))
         previo = cortes[-1] if cortes else None
         if previo and previo["f"] == f and previo["pide_fin"] <= pide_ini + 0.001 and ini < previo["fin"]:
@@ -222,7 +223,7 @@ def tramos(plan, p, guardar=()):
         for x, y in zip(k["pal"], k["pal"][1:]) if tope else ():
             if y["i"] - x["f"] <= max(tope, aire + antes + AHORRO) or (n, y["i"]) in guardar:
                 continue
-            fin, sigue = cola_real(k["f"], x, min(y["i"], x["f"] + 0.4)) + aire, y["i"] - antes
+            fin, sigue = cola_real(k["f"], x["f"], min(y["i"], x["f"] + 0.4)) + aire, y["i"] - antes
             if sigue - fin >= AHORRO:
                 rangos[-1][1] = fin
                 rangos.append([sigue, k["fin"], {"duracion": round(sigue - fin, 2), "antes": x["t"], "despues": y["t"], "id": (n, y["i"])}])
@@ -644,19 +645,20 @@ def letra(fuente):
 @functools.cache
 def fuente_pil(nombre):
     """(letra a 1000 px, alto total de su línea) para medir textos; None si no está en marca/fuentes ni en Windows."""
-    import winreg
     from PIL import ImageFont
     rutas = {}
     for f in (RAIZ / "marca/fuentes").glob("*.[ot]tf"):
         rutas[nucleo(" ".join(ImageFont.truetype(f).getname()).removesuffix(" Regular"))] = str(f)
-    for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-        try:
-            with winreg.OpenKey(raiz, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as k:
-                for n in range(winreg.QueryInfoKey(k)[1]):
-                    clave, valor, _ = winreg.EnumValue(k, n)
-                    rutas.setdefault(nucleo(clave.split(" (")[0]), valor)
-        except OSError:
-            pass
+    if os.name == "nt":
+        import winreg
+        for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(raiz, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as k:
+                    for n in range(winreg.QueryInfoKey(k)[1]):
+                        clave, valor, _ = winreg.EnumValue(k, n)
+                        rutas.setdefault(nucleo(clave.split(" (")[0]), valor)
+            except OSError:
+                pass
     try:
         f = ImageFont.truetype(rutas[nucleo(nombre)], 1000)
     except (KeyError, OSError):
@@ -714,7 +716,7 @@ def fuentes_faltantes(marca, tr):
                        cwd=tr, capture_output=True, text=True, encoding="utf-8", errors="replace")
     f.unlink()
     return sorted({pide for pide, da in re.findall(r"fontselect: \((.+?), \d+, \d+\) -> ([^,]+)", r.stderr)
-                   if not nucleo(da).startswith(nucleo(pide)[:6])})
+                   if pide in {x.removesuffix(" Bold") for x in usadas} and not nucleo(da).startswith(nucleo(pide)[:6])})
 
 
 def debil(a, b):
@@ -992,7 +994,8 @@ def resolver(p, plan, marca):
         guardar |= cubiertas
     cuadros = ts[-1]["base"] + ts[-1]["cuadros"]
     total, pals = cuadros / FPS, palabras(ts, plan, avisos)
-    brs = resolver_broll(plan, p, pals, cuadros, [t["base"] for x, t in zip(ts, ts[1:]) if x["corte"] != t["corte"]], avisos)
+    # donde se quitó una pausa la cámara también salta: el B-roll vecino se pega ahí igual que en un corte
+    brs = resolver_broll(plan, p, pals, cuadros, [t["base"] for t in ts[1:]], avisos)
     textos = resolver_textos(plan, pals, total, avisos)
     g, gancho = plan.get("gancho"), None
     if g:

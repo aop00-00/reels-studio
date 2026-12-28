@@ -1,9 +1,9 @@
 """Centro de control de Reels. Uso: reel <comando> --help"""
-import argparse, os, re, shutil, subprocess, sys
+import argparse, os, shutil, subprocess, sys
 from pathlib import Path
 
 from comun import FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
-import biblioteca, control, fotos, montaje  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
+import biblioteca, control, fotos, montaje, respaldo  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
 
 
 def nuevo(a):
@@ -119,6 +119,8 @@ def revisar(a):
         fallo(f"no existe {a.archivo}")
     f = a.archivo.resolve()
     bien = revisar_tecnica(f)
+    if aviso := control.aviso_duracion(sondear(f)["dur"]):
+        print(f"AVISO  duración: {aviso}\n")
     # nunca junto al video: puede ser una carpeta del usuario
     proyectos = RAIZ / "proyectos"
     carpeta = proyectos / f.relative_to(proyectos).parts[0] / "salida" if f.is_relative_to(proyectos) else RAIZ / "revisiones"
@@ -158,10 +160,17 @@ def hojas(f, linea):
 
 def revisar_tecnica(f):
     """Revisión técnica del mp4. Devuelve si pasó."""
-    r = subprocess.run([sys.executable, str(FFS / "check.py"), str(f), "--platform", "reels", "--content"],
+    r = subprocess.run([sys.executable, str(FFS / "check.py"), str(f), "--platform", "reels", "--content",
+                        "--max-duration", str(control.LIMITE)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     print(r.stdout or r.stderr)
     return not r.returncode
+
+
+def probar(a):
+    """Pruebas automáticas con tomas sintéticas. Crean y borran sus propios proyectos «_prueba_...»."""
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(RAIZ / "pruebas"), "-p", f"prueba_{a.parte or '*'}.py"])
+    sys.exit(r.returncode)
 
 
 def lista(_):
@@ -183,7 +192,8 @@ def main():
     x = s.add_parser("armar", help="render según plan.json y revisión"); x.add_argument("nombre"); x.add_argument("--borrador", action="store_true"); x.add_argument("--simular", action="store_true", help="valida el plan sin renderizar: linea.json y control"); x.set_defaults(f=armar)
     x = s.add_parser("revisar", help="revisar un mp4"); x.add_argument("archivo", type=Path); x.set_defaults(f=revisar)
     x = s.add_parser("lista", help="estado de los proyectos"); x.set_defaults(f=lista)
-    for m in (biblioteca, fotos, control):
+    x = s.add_parser("probar", help="pruebas automáticas del programa, tras cambiar algo en scripts/"); x.add_argument("parte", nargs="?", help="solo una: montaje, archivos..."); x.set_defaults(f=probar)
+    for m in (biblioteca, fotos, control, respaldo):
         m.registrar(s)
     a = ap.parse_args()
     a.f(a)

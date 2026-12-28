@@ -1,3 +1,6 @@
 #!/bin/sh
 D="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "$D/.venv/bin/python" ]; then  # Linux: pruebas y sesiones en la nube
+  PYTHONUTF8=1 HF_HUB_OFFLINE=1 exec "$D/.venv/bin/python" "$D/scripts/reel.py" "$@"
+fi
 PYTHONUTF8=1 HF_HUB_OFFLINE=1 exec "$D/.venv/Scripts/python.exe" "$(cygpath -m "$D")/scripts/reel.py" "$@"

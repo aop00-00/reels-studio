@@ -25,6 +25,8 @@ ASA = 0.5  # segundos extra a cada lado al traer un tramo
 
 def volumen(raiz):
     """Etiqueta y serie del disco, o None si no está conectado."""
+    if os.name != "nt":  # solo para las pruebas y las sesiones en la nube: el programa se usa en Windows
+        return {"etiqueta": "", "serie": f"{os.stat(raiz).st_dev:08X}", "drive": False}
     k = ctypes.WinDLL("kernel32")
     k.SetErrorMode(1)  # sin ventanas de "inserte un disco"
     nombre, serie = ctypes.create_unicode_buffer(261), ctypes.c_uint32()
@@ -36,6 +38,8 @@ def volumen(raiz):
 
 
 def unidades():
+    if os.name != "nt":
+        return ["/"]
     bits = ctypes.WinDLL("kernel32").GetLogicalDrives()
     return [f"{c}:\\" for n, c in enumerate(string.ascii_uppercase) if bits >> n & 1]
 
@@ -88,7 +92,7 @@ def agregar(a):
 
 def en_linea(st, f):
     """¿Leer el archivo podría descargarlo? El disco virtual de Google Drive no marca sus archivos: se asume que sí."""
-    return f["drive"] or bool(st.st_file_attributes & EN_LINEA)
+    return f["drive"] or bool(getattr(st, "st_file_attributes", 0) & EN_LINEA)
 
 
 def videos(carpeta, ilegibles):

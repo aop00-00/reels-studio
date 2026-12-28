@@ -6,6 +6,7 @@ from comun import FPS, IMAGEN, RAIZ, existente, fallo, leer
 import montaje
 
 MOTIVOS = ("mostrar", "probar", "contrastar", "respirar")
+ALCANCE, LIMITE = 180, 1200  # segundos: lo que Instagram recomienda a quien no te sigue y lo que deja subir (dic 2026)
 AJENAS = ("commons", "openverse", "usuario")  # "usuario": la entregó el usuario, no necesariamente la tomó él
 
 
@@ -238,6 +239,16 @@ class Linea:
 
 
 # ---------- revisiones ----------
+
+def aviso_duracion(dur):
+    if dur > ALCANCE:
+        return f"dura {dur:.0f} s; Instagram no recomienda a gente nueva los Reels de más de {ALCANCE // 60} minutos"
+
+
+def r_duracion(l, inf):
+    if aviso := aviso_duracion(l.dur):
+        inf.aviso("duración", aviso)
+
 
 def lapso(d):
     return f"{d['i']:.1f}-{d['f']:.1f} s"
@@ -512,7 +523,7 @@ def r_originalidad(l, inf):
         inf.aviso("originalidad", f"{ajeno:.1f} de {l.dur:.1f} s son material ajeno; Instagram pide aporte propio: suma tus tomas")
 
 
-REVISIONES = [("gancho", r_gancho), ("tiempos", None), ("archivos", None), ("montaje", None), ("repetición", r_repetidos),
+REVISIONES = [("gancho", r_gancho), ("duración", r_duracion), ("tiempos", None), ("archivos", None), ("montaje", None), ("repetición", r_repetidos),
               ("motivos", r_motivos), ("movimiento", r_movimiento), ("ritmo", r_ritmo), ("textos", r_textos),
               ("zona segura", r_zona), ("cortes", r_palabras), ("créditos", r_creditos), ("datos", r_datos),
               ("resolución", r_resolucion), ("originalidad", r_originalidad)]

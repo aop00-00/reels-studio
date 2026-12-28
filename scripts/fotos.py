@@ -3,13 +3,13 @@ import html, io, json, re, time, unicodedata, urllib.error, urllib.parse, urllib
 from pathlib import Path
 
 import montaje
-from comun import H, IMAGEN, RAIZ, W, escribir, existente, fallo, leer
+from comun import IMAGEN, RAIZ, escribir, existente, fallo, leer
 
 AGENTE = "reels-studio/1.0"
 WIKIDATA, COMMONS = "https://www.wikidata.org/w/api.php", "https://commons.wikimedia.org/w/api.php"
 OPENVERSE = "https://api.openverse.org/v1/images/"
 LADO_MAX, BYTES_MAX = 3840, 60 * 2**20
-ESCALA_MAX = 1.6  # ampliar más que esto para llenar 1080x1920 se nota borroso
+ESCALA_MAX = 1.6  # ampliar más que esto para llenar el cuadro se nota borroso
 POR_HOJA = 20
 NO_SON_ITEM = {"Q4167410", "Q202444", "Q101352", "Q12308941", "Q11879590", "Q3409032", "Q4167836", "Q13406463"}
 RUIDO = re.compile(r"signature|autograph|logo|grave|statue|monument|memorial|mural|jersey|cosplay|wax|shoes|fans|video|estatua|tumba|muse[ou]|hotel|house", re.I)
@@ -208,16 +208,35 @@ def de_openverse(texto):
 
 
 # ---------- buscar ----------
-def escala(c):
-    return max(W / c["ancho"], H / c["alto"])
+def formatos(p, pedido=None):
+    """Formatos para los que se mide una foto: el pedido, el del plan o, si aún no hay plan, los dos."""
+    if pedido:
+        return [pedido]
+    f = p / "plan.json"
+    plan = leer(f) if f.is_file() else None
+    if isinstance(plan, dict):
+        return [montaje.opcion(plan, "formato", tuple(montaje.FORMATOS), "vertical", "plan.json")]
+    return list(montaje.FORMATOS)
 
 
-def ordenar(cs, nombre, extras):
+def escala(c, formato):
+    """Cuánto hay que ampliar la foto para llenar el cuadro de ese formato."""
+    w, h = montaje.FORMATOS[formato]["lienzo"]
+    return max(w / c["ancho"], h / c["alto"])
+
+
+def encuadre(c, fs):
+    """«llenar» o «ajustar»; si se mide para los dos formatos y no coinciden, dice cuál es de cada uno."""
+    es = {f: "llenar" if escala(c, f) <= ESCALA_MAX else "ajustar" for f in fs}
+    return es[fs[0]] if len(set(es.values())) == 1 else ", ".join(f"{e} en {f}" for f, e in es.items())
+
+
+def ordenar(cs, nombre, extras, fs):
     def valor(c):
         t = plano(c["titulo"])
         fuerza = (5 if "P18" in c["via"] else 4 if "aparece" in c["via"] else 2 if "categoría" in c["via"] else 0
                   ) + (plano(nombre) in t) - 4 * bool(RUIDO.search(c["titulo"]))  # estatuas y museos, al final
-        return (-sum(e in t or e in c["fecha"] for e in extras), -fuerza, escala(c) > ESCALA_MAX,
+        return (-sum(e in t or e in c["fecha"] for e in extras), -fuerza, min(escala(c, f) for f in fs) > ESCALA_MAX,
                 c["lic"][2] == "compartir-igual", -min(c["ancho"] * c["alto"], 8e6))
     cs = sorted(cs, key=valor)
     veces, primero, resto = {}, [], []
@@ -228,7 +247,7 @@ def ordenar(cs, nombre, extras):
     return primero + resto
 
 
-def filtrar(hallados, nombre, chicas):
+def filtrar(hallados, nombre, chicas, fs):
     unicos = {}
     for c in hallados:
         previo = unicos.setdefault(c["clave"], c)
@@ -240,7 +259,7 @@ def filtrar(hallados, nombre, chicas):
         motivo = ("con licencia no apta o desconocida" if not c["lic"] else "con licencia en disputa" if c["duda"]
                   else "en formato no apto" if c["mime"] not in ("image/jpeg", "image/png", "image/webp")
                   else "muy pequeñas" if not ancho or not alto or not chicas and (
-                      escala(c) > ESCALA_MAX and (ancho < 1000 or alto < 600))
+                      min(escala(c, f) for f in fs) > ESCALA_MAX and (ancho < 1000 or alto < 600))
                   else "que no nombran a la persona" if confirmadas >= 8 and c["via"] == ["texto"]
                   and not set(plano(nombre).split()) <= set(plano(c["titulo"]).split()) else None)
         if motivo:
@@ -261,7 +280,7 @@ def buscar(a):
     nombre = (a.persona or a.consulta).strip().replace('"', "")
     if not nombre or not 1 <= a.max <= 60:
         fallo("hace falta una consulta, y --max debe estar entre 1 y 60")
-    fallos, hallados = [], []
+    fallos, hallados, fs = [], [], formatos(p, a.formato)
 
     def intentar(que, f):
         try:
@@ -302,17 +321,17 @@ def buscar(a):
         hallados += [de_commons(g, "texto") for g in intentar("texto en Commons",
                                                               lambda: buscar_commons(f"{t} filetype:bitmap"))]
 
-    buenos, omitidas = filtrar(hallados, nombre, a.chicas)
+    buenos, omitidas = filtrar(hallados, nombre, a.chicas, fs)
     if len(buenos) < a.max:  # sin cuenta, Openverse solo da 10 búsquedas al día: se usa cuando Commons no alcanza
         hallados += intentar("Openverse", lambda: de_openverse(textos[-1]))
-        buenos, omitidas = filtrar(hallados, nombre, a.chicas)
+        buenos, omitidas = filtrar(hallados, nombre, a.chicas, fs)
 
     carpeta = p / "trabajo" / "fotos"
     carpeta.mkdir(parents=True, exist_ok=True)
     archivo = carpeta / "candidatos.json"
     reg = leer(archivo) if archivo.exists() else {"siguiente": 1, "busquedas": [], "candidatos": []}
     nuevos, huellas, sin_mini = [], [], 0
-    for c in ordenar(buenos, nombre, extras):
+    for c in ordenar(buenos, nombre, extras, fs):
         if len(nuevos) == a.max:
             break
         try:
@@ -333,7 +352,7 @@ def buscar(a):
         nom, url, tipo = c.pop("lic")
         del c["duda"], c["mini"]
         nuevos.append({"numero": n, **c, "licencia": nom, "licencia_url": url, "tipo_licencia": tipo,
-                       "encuadre": "llenar" if escala(c) <= ESCALA_MAX else "ajustar"})
+                       "encuadre": encuadre(c, fs)})
     if sin_mini:
         fallos.append(f"{sin_mini} miniatura(s) no se pudieron bajar")
     if omitidas:
@@ -467,7 +486,7 @@ def elegir(a):
     archivo = p / "trabajo" / "fotos" / "candidatos.json"
     if not archivo.exists():
         fallo(f"primero usa: fotos buscar {a.nombre} \"consulta\"")
-    reg = leer(archivo)
+    reg, fs = leer(archivo), formatos(p, a.formato)
     por_n = {c["numero"]: c for c in reg["candidatos"]}
     faltan = [str(n) for n in a.numeros if n not in por_n]
     if faltan:
@@ -489,7 +508,7 @@ def elegir(a):
             url = c["url"]
             if c["origen"] == "commons":
                 # versión de tamaño suficiente para llenar el cuadro con 30 % de margen, sin bajar originales enormes
-                ideal = 1.3 * max(H, H * c["ancho"] / c["alto"])  # alcanza para vertical y horizontal
+                ideal = 1.3 * max(1920, 1920 * c["ancho"] / c["alto"])  # alcanza para vertical y horizontal
                 ancho = next((x for x in (1920, LADO_MAX) if ideal <= x < c["ancho"]), None)
                 hoy = paginas(pageids=c["clave"].split(":")[1], iiurlwidth=ancho or 500)
                 if not hoy:
@@ -514,8 +533,8 @@ def elegir(a):
             dudas.append(str(n))
         igual |= c["tipo_licencia"] == "compartir-igual"
         print(f"{n}. recursos/{f.name} {medida[0]}x{medida[1]} | {c['licencia']} | {c['autor'] or 'FALTA el autor'}")
-        if max(W / medida[0], H / medida[1]) > ESCALA_MAX:
-            print("   chica para llenar el cuadro: usa encuadre «ajustar»")
+        if "ajustar" in (e := encuadre({"ancho": medida[0], "alto": medida[1]}, fs)):
+            print(f"   chica para llenar el cuadro: encuadre {e}")
     print("Elegir por número afirma que se miró la hoja y es la persona correcta.")
     if dudas:
         print(f"SIN VERIFICAR: {', '.join(dudas)}. Solo coincide el texto. Mira la foto, pide el visto bueno del usuario y repite: "
@@ -613,8 +632,10 @@ def registrar(s):
     x.add_argument("--persona", help="nombre de la persona, si la consulta lleva más palabras")
     x.add_argument("--entidad", help="identificador de Wikidata si hay homónimos (Q...)")
     x.add_argument("--max", type=int, default=20, help="cuántas mostrar (20)")
+    x.add_argument("--formato", choices=tuple(montaje.FORMATOS), help="para qué formato medirlas (el de plan.json; sin plan, los dos)")
     x.add_argument("--chicas", action="store_true", help="incluir fotos de baja resolución"); x.set_defaults(f=buscar)
     x = s.add_parser("elegir", help="descargar las elegidas tras mirar la hoja"); x.add_argument("nombre"); x.add_argument("numeros", type=int, nargs="+")
+    x.add_argument("--formato", choices=tuple(montaje.FORMATOS), help="para qué formato medirlas (el de plan.json; sin plan, los dos)")
     x.add_argument("--verificada", action="store_true", help="ya se miró cada foto, es la persona correcta y el usuario dio el visto bueno"); x.set_defaults(f=elegir)
     x = s.add_parser("agregar", help="importar fotos del usuario"); x.add_argument("nombre"); x.add_argument("archivos", nargs="+")
     for o in ("--autor", "--fuente", "--licencia"):
