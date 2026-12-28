@@ -700,6 +700,27 @@ class Tomas(Base):
         self.assertEqual(self.plan.read_text(), '{"original":true}')
         self.assertEqual(sorted(p.name for p in self.project.rglob("*") if p.is_file()), ["plan.json", "toma.mp4", "toma.palabras.json"])
 
+    def test_lo_que_ve_el_editor(self):
+        """offers solo lee: lo vigente de ese proyecto, lo más nuevo primero, y qué cambió en las tomas."""
+        path = self.film()
+        item, done = self.approve(speech(0, 1), quiet(10.2, 11.5))
+        fichas.save(self.db, sheet(speech(0, 1), id="sin", title="Sin aprobar"))
+        before = self.db.read_bytes()
+        one, = material.offers(self.db, self.root, item["source"])
+        self.assertEqual({k: one[k] for k in ("id", "title", "late", "huella", "cortes")}, dict(id="f1", title=item["title"], late=[], huella=done["huella"], cortes=done["cortes"]))
+        self.assertEqual(len(one["scenes"]), len(one["cortes"]))
+        self.assertEqual(material.offers(self.db, self.root, "otro"), [])
+        with mock.patch.object(material.os.path, "normcase", str.lower):  # Windows
+            self.assertEqual(len(material.offers(self.db, self.root, item["source"].upper())), 1)
+        path.write_bytes(path.read_bytes() + b"x")
+        self.assertEqual(material.offers(self.db, self.root, item["source"])[0]["late"], ["toma.mp4: el video no es el mismo"])
+        self.assertEqual(self.db.read_bytes(), before)
+        fichas.save(self.db, {**item, "idea": "otra cosa"})
+        self.assertEqual(material.offers(self.db, self.root, item["source"]), [])
+        with fichas.base(self.db, write=True) as con:
+            con.execute("PRAGMA user_version = 1")
+        self.assertEqual(material.offers(self.db, self.root, item["source"]), [])
+
     def test_no_se_declara_aprobada(self):
         self.film()
         item, approval = fichas.save(self.db, sheet(speech(0, 1), approved=True, signature="x"))

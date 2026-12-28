@@ -3,21 +3,21 @@ import {E, $, h, on, emitir, api, aviso, ir, elegir, cargar, datosDe, limitar, t
 import {rollo, x, tiempoEn, tomar, V} from './linea.js';
 import {pintar, repintarLetras, actual, geometria, tocar} from './visor.js';
 
-const atras = [], adelante = [];
+const atras = [], adelante = [];  // planes completos; null es «todavía sin plan»
 let cola = Promise.resolve(), fusion = null;
 
 // ---------- guardar, deshacer ----------
 
-export function encolar(cuerpo, sentido, junta) {
+export function encolar(cuerpo, sentido, junta, espera = 'Guardando…') {
   E.editando = (E.editando || 0) + 1;
-  marcar('Guardando…');
+  marcar(espera);
   return cola = cola.then(async () => {
     const antes = E.d.plan;
     try {
       const r = await api('editar', {...cuerpo, base: E.d.base});
       if (sentido === 'nuevo') {
         const sigue = junta && fusion?.de === junta && Date.now() - fusion.en < 4000;  // escribir una palabra es un solo paso
-        if (antes && !sigue) atras.push(antes);
+        if (!sigue && (antes || !E.d.error)) atras.push(antes);
         fusion = junta ? {de: junta, en: Date.now()} : null;
         adelante.length = 0;
       } else { (sentido === 'atras' ? atras : adelante).pop(); (sentido === 'atras' ? adelante : atras).push(antes); fusion = null; }
@@ -41,8 +41,9 @@ export function encolar(cuerpo, sentido, junta) {
 const marcar = t => { $('#estado').textContent = t; };
 export const hacer = (op, datos, junta) => encolar({op, datos}, 'nuevo', junta);
 export const cambiar = (cambios, junta, sel = E.sel || {tipo: 'reel'}) => hacer('propiedades', {...sel, cambios}, junta);
-export const deshacer = () => atras.length ? encolar({plan: atras.at(-1)}, 'atras') : aviso('No hay nada que deshacer');
-export const rehacer = () => adelante.length ? encolar({plan: adelante.at(-1)}, 'adelante') : aviso('No hay nada que rehacer');
+const poner = plan => plan ? {plan} : {op: 'sin_plan'};
+export const deshacer = () => atras.length ? encolar(poner(atras.at(-1)), 'atras') : aviso('No hay nada que deshacer');
+export const rehacer = () => adelante.length ? encolar(poner(adelante.at(-1)), 'adelante') : aviso('No hay nada que rehacer');
 export const volverA = version => encolar({version}, 'nuevo');
 /** Claude cambió el plan: su cambio también se puede deshacer. */
 export function cambioDeFuera(plan) { if (plan) atras.push(plan); adelante.length = 0; fusion = null; marcar(''); }

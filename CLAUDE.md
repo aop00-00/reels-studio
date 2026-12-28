@@ -40,6 +40,7 @@ Otros: `./reel control <proyecto>`, `./reel repetidas <proyecto>` (frases dichas
 - **Texto y Tomas:** en Texto quita palabras leyendo (lo quitado queda tachado y se recupera) y corrige cómo se escriben; en Tomas ve lo que dijo más de una vez, escucha cada versión y arma el Reel eligiendo frases en orden.
 - **Medios:** además de `recursos/`, busca en la biblioteca y fotos con licencia libre, y las pone arrastrando. Al confirmar «¿es esta persona?», la foto queda verificada: ese es su visto bueno. Lo de la biblioteca queda como toma propia.
 - **Portada y comparar:** en Portada elige el cuadro y el título, y ve cómo queda en su perfil. En «Ver borrador» compara dos lado a lado: se guardan los tres anteriores en `trabajo/borradores/`.
+- **Lo aprobado en el taller AOP** (`creativo/aop/`): si el proyecto no tiene plan, el editor ofrece «Empezar con lo aprobado» y crea `plan.json` con esos cortes, tras comprobar que las tomas son las mismas. No escribir antes un `plan.json`: con uno, el botón «Aprobado» solo compara. Lo hace `scripts/aprobados.py`, que solo lee las fichas del usuario.
 - La vista previa es fiel en tiempos, encuadre y letras; el sonido y el color `sobrio` son aproximados. Lo exacto está en el borrador, que también se arma desde ahí.
 - `trabajo/editor/` guarda copias ligeras y se puede borrar.
 

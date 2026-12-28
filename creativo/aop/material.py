@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import threading
@@ -362,6 +363,24 @@ def present(done, root):
 def glance(done, root):
     """Revisión rápida para la pantalla. Exportar siempre hace la completa."""
     return changes(done, {name: dict(bytes=c["file"].stat().st_size, voz=c["voz"]) for name, c in present(done, root).items()})
+
+
+def offers(db, root, source):
+    """Lo aprobado de un proyecto, lo más nuevo primero, para verlo en el editor. late: qué cambió desde entonces.
+    Para usarlo hay que pasar por export, que lee los videos completos."""
+    out = []
+    with fichas.base(db) as con:
+        if con.execute("PRAGMA user_version").fetchone()[0] != fichas.VERSION:
+            return out  # de otra versión del taller: ahí no hay aprobaciones que sirvan aquí
+        for key, in con.execute("SELECT id FROM aprobaciones").fetchall():
+            try:
+                item, done = fichas.get(con, key)
+            except Rechazo:
+                continue
+            if done and os.path.normcase(done["source"]) == os.path.normcase(source):  # en Windows, Demo y demo son la misma carpeta
+                out.append(dict(id=key, title=item["title"], duration=item["duration"], scenes=item["scenes"], late=glance(done, root),
+                                **{k: done[k] for k in ("huella", "when", "formato", "cortes")}))
+    return sorted(out, key=lambda x: x["when"], reverse=True)
 
 
 def export(db, root, key, huella):

@@ -6,7 +6,7 @@ import contextlib, hashlib, json, math, os, re, secrets, subprocess, sys, thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import biblioteca, control, edicion, frases, fotos, montaje, notas, portada
+import aprobados, biblioteca, control, edicion, frases, fotos, montaje, notas, portada
 from comun import IMAGEN, RAIZ, VIDEO, clips, dentro, escribir, existente, fallo, leer
 from taller import Taller, fuentes
 
@@ -147,29 +147,60 @@ class Editor:
         self.visto = time.monotonic()
         t = self.taller
         hay = sorted((f.name, f.stat().st_size) for d in ("original", "recursos") for f in (self.p / d).iterdir() if f.is_file())
-        return {"base": huella(self.plan_f), "archivos": hashlib.sha1(repr(hay).encode()).hexdigest()[:16], "notas": huella(self.p / "notas.json"), "render": self.render, "avance": dict(t.avance),
+        return {"base": huella(self.plan_f), "aprobados": aprobados.marca(), "archivos": hashlib.sha1(repr(hay).encode()).hexdigest()[:16], "notas": huella(self.p / "notas.json"), "render": self.render, "avance": dict(t.avance),
                 "cola": [f.name for f in list(t.cola)], "errores": dict(t.errores)}
+
+    def aprobados(self):
+        """Lo aprobado en el taller AOP para este proyecto, junto al plan que hay. No cambia nada."""
+        with self.candado:
+            self.refrescar()
+            try:
+                plan = leer(self.plan_f) if self.plan_f.is_file() else None
+            except SystemExit:
+                plan = None  # la página ya dice qué le pasa a plan.json
+            return aprobados.propuestas(self.p, plan)
 
     # ---------- edición ----------
 
     def editar(self, d):
         """Aplica una operación, o pone un plan completo (deshacer, volver a una versión). Si no se puede armar, no se guarda nada."""
+        op, traido = d.get("op"), None
+        if op == "aprobado":  # fuera del candado: lee los videos completos y puede tardar
+            if self.plan_f.is_file():
+                fallo("este proyecto ya tiene plan: aquí solo se compara")
+            traido = aprobados.traer(self.p, str(d["datos"]["ficha"]), str(d["datos"]["huella"]))
         with self.candado:
             self.refrescar()
             if d.get("base") != huella(self.plan_f):
                 raise Conflicto("El plan cambió fuera del editor. Ya ves la versión nueva: repite el cambio")
             dice, elegido = [], None
-            if d.get("version"):
+            if op == "sin_plan":  # deshacer el primer paso: el proyecto vuelve a estar sin plan
+                return self.quitar_plan()
+            if traido:
+                nuevo = traido
+            elif d.get("version"):
                 nuevo = leer(dentro(self.versiones_d, d["version"], "versión"))
-            elif d.get("op") == "empezar":
+            elif op == "empezar":
                 nuevo = edicion.empezar(self.p, **d.get("datos", {})) if not self.plan_f.is_file() else fallo("este proyecto ya tiene plan")
             elif "plan" in d:
                 nuevo = d["plan"]
             else:
-                nuevo, dice, elegido = edicion.aplicar(self.p, leer(self.plan_f), d["op"], d["datos"])
+                nuevo, dice, elegido = edicion.aplicar(self.p, leer(self.plan_f), op, d["datos"])
             linea = self.vista(nuevo)
             self.guardar(nuevo, bool(d.get("version")))
+            if traido:
+                self.copiar("Aprobado en el taller")  # con nombre no se borra: siempre se puede volver a lo aprobado
             return {"plan": nuevo, "linea": linea, "base": self.mio, "dice": dice, "elegido": elegido, "formato": montaje.FORMATO, "notas": self.notas(linea)}
+
+    def quitar_plan(self):
+        """plan.json deja de estar en el proyecto, pero lo que tenía queda en trabajo/versiones/."""
+        if self.plan_f.is_file():
+            self.copiar()
+            try:
+                self.plan_f.unlink()
+            except PermissionError:  # Windows no deja borrar un archivo que otro programa tiene abierto
+                fallo("no pude quitar plan.json: ciérralo en el otro programa")
+        return {"plan": None, "linea": None, "base": "", "dice": [], "elegido": {}, "formato": "vertical", "notas": self.notas(None)}
 
     def guardar(self, plan, seguro=False):
         """Antes de escribir, deja copia de lo que había: siempre si lo escribió otro (Claude o el usuario a mano) y cada pocos minutos."""
@@ -184,9 +215,9 @@ class Editor:
         datos = self.plan_f.read_bytes()
         todas = sorted(self.versiones_d.glob("*.json"))
         self.copiado = time.monotonic()
-        if not nombre and todas and todas[-1].read_bytes() == datos:
-            return
         nombre = re.sub(r"[^\w -]", "", nombre).strip()[:40]
+        if todas and todas[-1].read_bytes() == datos and nombre in ("", todas[-1].stem.partition("_")[2]):
+            return
         f = self.versiones_d / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() // 1_000_000 % 1000:03d}{'_' + nombre if nombre else ''}.json"
         f.write_bytes(datos)
         for vieja in [x for x in todas if "_" not in x.stem][:-VERSIONES + 1]:
@@ -441,7 +472,7 @@ def hacer_peticion(ed, llave):
                 f = dentro(WEB, partes[1] if que else "index.html", "archivo")
                 return self.archivo(f) if f.is_file() else self.responder(404)
             if que == "api":
-                return self.json({"estado": ed.estado, "cambio": ed.cambio, "revision": ed.revision, "versiones": ed.versiones, "fotos": ed.candidatas, "borradores": ed.borradores}[partes[1]]())
+                return self.json({"estado": ed.estado, "cambio": ed.cambio, "revision": ed.revision, "aprobados": ed.aprobados, "versiones": ed.versiones, "fotos": ed.candidatas, "borradores": ed.borradores}[partes[1]]())
             if que == "portada":
                 return self.archivo(ed.portada())
             if que == "mini":  # cuadro de la biblioteca: se ve aunque el disco esté desconectado

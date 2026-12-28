@@ -42,6 +42,8 @@ Las animaciones de rótulos son opcionales. El instalador pregunta, y puedes agr
 | Portada | Elegir el cuadro y el título, y ver cómo queda en tu perfil |
 | Revisión | Lo que conviene corregir antes de publicar |
 
+Si aprobaste los cortes en el taller AOP (`creativo/aop`), un proyecto nuevo se abre con **Empezar con lo aprobado**. Cuando ya hay plan, el botón **Aprobado** lo compara con lo que aprobaste, sin cambiar nada.
+
 Espacio reproduce, Ctrl+Z deshace y `?` muestra los demás atajos. Todo se guarda solo, y en **Versiones** puedes volver atrás.
 
 ## Si algo falla

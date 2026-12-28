@@ -112,7 +112,7 @@ function verdict(){
   if(!checked)return box(['Revisando las tomas…']);
   const {errors,notes,late}=checked,done=approved(),undo=button('revoke','Retirar aprobación');
   const advice=notes.map(n=>'Aviso · '+n),sum=box([times(),'El editor ajusta pausas y márgenes: la duración final puede variar un poco.']);
-  if(done&&!late.length)return sum+box(advice)+'<p>Aprobada el '+esc(when(done.when))+' · Al descargar se comprueba otra vez.</p>'+button('plan','Descargar cortes aprobados','','primary')+undo;
+  if(done&&!late.length)return sum+box(advice)+'<p>Aprobada el '+esc(when(done.when))+' · Al descargar se comprueba otra vez.</p>'+'<p>Abre el editor de este proyecto: ahí puedes empezar con estos cortes o compararlos con el plan que ya tengas.</p>'+button('plan','Descargar cortes aprobados')+undo;
   return (data.renew.includes(p.id)&&!done?box(['Estaba aprobada con la versión anterior del taller. Comprueba las tomas y apruébala de nuevo.']):'')
     +(done?box(['La aprobación está en pausa. Cambió desde que aprobaste:',...late]):'')+sum
     +(errors.length?box(errors)+(done?undo:''):box([...advice,'Tramos completos. Confirma el gancho a cámara, el texto grabado, los permisos y la imagen de cada escena.'])+button('approve',done?'Aprobar otra vez':'Aprobar guion y tramos','','primary'));

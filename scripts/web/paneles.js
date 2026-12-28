@@ -1,5 +1,6 @@
 // Paneles laterales: guion en tarjetas, notas, detalle de lo elegido y revisión.
 import {E, $, h, on, emitir, api, aviso, ir, elegir, cuadro, reloj, oido} from './base.js';
+import {tarjetas} from './aprobados.js';
 
 /** Pestañas de un lado. Cada una: {id, nombre, pintar(cuerpo), cuando: [eventos]}. */
 export function pestanas(lado, lista) {
@@ -35,7 +36,7 @@ function planos() {
 
 function guion(cuerpo) {
   const L = E.d.linea;
-  if (!L) return cuerpo.replaceChildren(h('p', {className: 'suave'}, E.d.error || 'Este proyecto aún no tiene plan. Claude puede proponerte uno, o puedes empezar con las tomas enteras y recortar.'),
+  if (!L) return cuerpo.replaceChildren(...(E.d.base ? [] : tarjetas().filter(Boolean)), h('p', {className: 'suave'}, E.d.error || 'Este proyecto aún no tiene plan. Claude puede proponerte uno, o puedes empezar con las tomas enteras y recortar.'),
     E.d.plan || E.d.error || !E.d.tomas.length ? '' : h('div', {className: 'pie-panel'}, ...['vertical', 'horizontal'].map(f => h('button', {onclick: () => emitir('empezar', f)}, `Empezar ${f}`))));
   cuerpo.classList.toggle('ancha', L.ancho > L.alto);
   cuerpo.replaceChildren(h('p', {className: 'suave'}, `${L.duracion.toFixed(1)} s · ${L.segmentos.length} planos · ${L.broll.length} de B-roll` + (L.faltantes.length ? ` · faltan ${L.faltantes.length}` : '')),
@@ -110,7 +111,7 @@ function revision(cuerpo) {
 }
 
 export const P = {
-  guion: {id: 'guion', nombre: 'Guion', pintar: guion, cuando: ['estado']},
+  guion: {id: 'guion', nombre: 'Guion', pintar: guion, cuando: ['estado', 'aprobados']},
   notas: {id: 'notas', nombre: 'Notas', pintar: notas, cuando: ['estado', 'notas'], cuenta: () => E.d.notas.filter(n => n.estado !== 'resuelta').length},
   revision: {id: 'revision', nombre: 'Revisión', pintar: revision, cuando: ['estado', 'revision'], cuenta: () => rev.filas.length},
 };

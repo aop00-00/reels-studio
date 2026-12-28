@@ -242,7 +242,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--sin-abrir", action="store_true")
     args = parser.parse_args()
-    server = taller(Path.home() / ".reels-studio" / "aop.sqlite", ROOT / "proyectos", "/" + secrets.token_urlsafe(24) + "/")
+    server = taller(fichas.home(), ROOT / "proyectos", "/" + secrets.token_urlsafe(24) + "/")
     url = "http://" + server.host + server.prefix
     print(url, flush=True)
     if not args.sin_abrir:

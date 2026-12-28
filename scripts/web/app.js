@@ -7,6 +7,7 @@ import {inspector} from './inspector.js';
 import {medios} from './medios.js';
 import {portada} from './portada.js';
 import {comparar} from './comparar.js';
+import {pedir} from './aprobados.js';
 import {texto, tomas} from './texto.js';
 import {deshacer, rehacer, dividir, quitar, hastaElCursor, alternarIman, cambioDeFuera, volverA} from './editar.js';
 
@@ -21,7 +22,7 @@ on('estado', () => {
   $('#armar').disabled = !E.d.linea;
 });
 
-on('tiempo', () => { $('#tiempo').textContent = `${reloj(E.t)} / ${reloj(E.d?.linea?.duracion ?? 0)}`; });
+for (const e of ['tiempo', 'estado']) on(e, () => { $('#tiempo').textContent = `${reloj(E.d?.linea ? E.t : 0)} / ${reloj(E.d?.linea?.duracion ?? 0)}`; });
 on('tocando', () => { $('#tocar').textContent = E.tocando ? '⏸' : '▶'; });
 const escribirNota = () => { if (E.tocando) tocar(false); abrirIzq('notas'); $('#nota-nueva')?.focus(); };
 on('escribir-nota', escribirNota);
@@ -53,7 +54,7 @@ let conTab = false;  // si se llegó al botón con el teclado, el espacio lo pul
 document.addEventListener('pointerdown', () => { conTab = false; }, true);
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Tab') conTab = true;
-  if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d?.linea) return;
+  if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d?.linea && !(ev.ctrlKey || ev.metaKey)) return;  // sin plan, solo deshacer y rehacer
   if (ev.target.type === 'range' && /^(Arrow|Home|End)/.test(ev.key)) return;
   const f = ATAJOS[(ev.ctrlKey || ev.metaKey ? 'Ctrl+' : '') + (ev.key.length === 1 ? ev.key.toLowerCase() : ev.key)];
   if (!f || ev.key === ' ' && conTab && ev.target.closest('button')) return;  // tras un clic, el espacio sigue siendo reproducir
@@ -122,6 +123,7 @@ async function sondear() {
     if (visto && c.base !== E.d.base && !propio) { const plan = E.d.plan; await cargar(); cambioDeFuera(plan); emitir('seleccion'); aviso('El plan cambió fuera del editor: ya ves la versión nueva'); }
     else if (visto && c.archivos !== visto.archivos && !propio) await cargar();
     else if (visto && c.notas !== visto.notas) { E.d.notas = (await api('nota', {})).notas; emitir('notas'); }
+    if (visto && c.aprobados !== visto.aprobados) pedir();
     visto = c;
   } catch (e) {
     if (!cerrado) { cerrado = true; $('#avance').textContent = ''; aviso(e.message, true); }

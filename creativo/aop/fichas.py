@@ -9,6 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 from functools import wraps
+from pathlib import Path
 
 VERSION = 2       # de la ficha y de la base (PRAGMA user_version)
 HISTORY = 40      # versiones anteriores que se conservan por ficha
@@ -162,6 +163,11 @@ def mistakes(item):
 
 
 # ---------- base ----------
+
+def home():
+    """Dónde viven las fichas. También lo usa el editor de Reels, que solo lee."""
+    return Path.home() / ".reels-studio" / "aop.sqlite"
+
 
 @contextmanager
 def base(db, write=False, create=False):

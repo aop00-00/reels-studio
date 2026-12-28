@@ -10,7 +10,7 @@ Si cierras el taller por error, lo que escribiste sigue en la página: descarga 
 1. Elige un borrador o una plantilla. Completa Idea y selecciona un gancho. Guarda antes de salir. Un borrador incompleto se puede guardar siempre; lo que falta solo impide aprobar.
 2. En Guion visual, completa las escenas. Cada una es «Con voz» o «Sin voz» (silencio o ambiente). Las duraciones son estimaciones. En Rodaje marca cada toma revisada y prepara la foto o cuadro de portada. Descarga el guion incluso con pendientes.
 3. En el flujo habitual de Reels Studio, usa `./reel nuevo` y `./reel transcribir` con los archivos propios. En Montaje pulsa «Buscar tomas nuevas» y elige proyecto y toma. En una escena con voz, la palabra inicial y la final; en una sin voz, los segundos. El texto grabado se muestra junto al previsto. Si la frase cruza tomas, añade otra escena.
-4. Aprueba únicamente tras revisar el material y descarga `cortes-propuestos.json`, con formato y cortes. Es una propuesta separada. Para un proyecto nuevo sin plan, revisa el archivo antes de usarlo como plan.json. En proyectos existentes conserva el plan y añade solo los cambios deseados en el editor. Completa B-roll, créditos, sonido y portada con el guion visual y el flujo nativo. Ejecuta `./reel armar <proyecto> --simular` antes del borrador. El taller no escribe en proyectos ni renderiza. Las funciones de portada de Claude requieren una versión del editor que las incluya.
+4. Aprueba únicamente tras revisar el material y abre el editor del proyecto con `./reel editor <proyecto>`. Si aún no tiene plan, «Empezar con lo aprobado» crea uno con esos cortes; Ctrl+Z lo quita. Si ya tiene plan, el botón «Aprobado» solo compara: dice qué escena sigue igual, cuál cambió y cuál no está, sin tocar nada. Completa B-roll, créditos, sonido y portada con el guion visual y el flujo nativo. El taller no escribe en proyectos ni renderiza: solo el editor escribe `plan.json`. «Descargar cortes aprobados» deja lo mismo en un archivo, por si lo quieres revisar aparte.
 5. En Resultados registra métricas manuales y pulsa Actualizar métricas. Usa Guardar para conservarlas. Un campo vacío es «no lo sé», distinto de cero. El sistema compara por pilar, audiencia, formato y ventana con al menos seis fichas más. Las notas se quedan en la ficha hasta que Alfonso decida convertirlas en criterios de marca.
 
 ## Qué garantiza la aprobación
@@ -25,7 +25,9 @@ Aprobar y descargar se deciden en el taller, no en la página: cada vez lee la f
 | Resultados, aprendizajes, fecha o audiencia | La aprobación se conserva |
 | Ficha aprobada con la primera versión del taller | Conserva todo su contenido, pero hay que comprobarla y aprobarla otra vez |
 
-Antes de aprobar compara tu objetivo, lo escrito y lo elegido. No bloquea por duración: tú decides. El editor ajusta pausas y márgenes, así que la duración final la da el editor.
+Antes de aprobar compara tu objetivo, lo escrito y lo elegido. No bloquea por duración: tú decides. El editor deja aire después de cada frase y acorta las pausas largas, así que la duración final la da el editor, junto a tu objetivo y a la suma de los tramos.
+
+El editor lee la aprobación del mismo archivo de fichas y vuelve a comprobar los videos completos antes de crear el plan. Si algo cambió, no lo crea y dice qué fue.
 
 No se puede aprobar si dos escenas usan el mismo tramo de una toma, si una escena usa un video que se llama igual que otro salvo la extensión (compartirían transcripción), si una escena sin voz corta una palabra a la mitad o si la transcripción de la toma está dañada.
 
