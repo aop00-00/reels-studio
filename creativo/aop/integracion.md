@@ -1,35 +1,15 @@
-# Integración con Reels Studio sin interferir con Claude Code
+# Taller local de AOP
 
-## Estado observado al abrir esta rama
-- Base: main en c45455996469a76760961fa6c75d4acf4634ae3b.
-- Rama concurrente: claude/great-volta-pim828, 5 commits por delante de main al consultar. Añade editor local, operaciones de edición, tipografías y pruebas; toca scripts, marca y skill editar-reel. GitHub solo refleja lo subido, no la sesión local ni cambios todavía sin push.
-- Nuestra rama codex/aop-direccion-creativa añade únicamente creativo/aop/. Sin cambios al motor, dependencias, esquema, reglas compartidas o proyectos. No mezclar automáticamente ni ejecutar comandos de edición/renders.
-- El repositorio es público: mantener aquí metodología y guiones generales autorizados, nunca información privada ni material confidencial.
+Desde la raíz del repositorio, con Python 3.10 o posterior, ejecuta `python creativo/aop/estudio.py`. En Windows también puedes usar `py -3 creativo/aop/estudio.py`. Se abre el navegador local. Con `--sin-abrir` imprime el enlace de sesión. Mantenlo privado. Cierra el servidor con Ctrl+C.
 
-## Uso editorial manual ya disponible
-1. Leer creativo/aop/README.md + marca/estilo.md de la rama actual.
-2. Elegir plantilla narrativa y formato con el usuario. Crear brief: pilar, idea, hipótesis, gancho, tensión, prueba, giro, cierre; portada; tomas disponibles y faltantes.
-3. Preparar guion oral y tabla visual por frase con motivo, razón y sonido. Pedir aprobación de preproducción. Grabar el material real; no fabricar voz ni imágenes.
-4. Usar flujo normal: ./reel nuevo y ./reel transcribir, inspeccionar cuadros, validar que las frases existen. Proponer guion visual definitivo y esperar visto bueno.
-5. Traducir a plan.json nativo, sin agregar claves creativas no reconocidas. El catálogo plantillas.json no es plan.json y no puede importarse directamente. Mantener el brief por separado en los documentos del proyecto (locales, no subir tomas).
-6. ./reel armar <proyecto> --simular; corregir errores/explicar avisos; luego borrador, revisar hojas y sonido, render solo con aprobación y limitación de recursos.
-7. En rama Claude, ./reel editor <proyecto> permite notas y cambios sobre el plan existente. Consultar el plan y notas vigentes antes de editar; no sobrescribir cambios manuales.
-8. Incorporar las correcciones siguiendo memoria-de-estilo; promociones a marca/estilo.md y marca.json solo con aprobación explícita.
+## Flujo
+1. Elige un borrador o una plantilla. Completa Idea y selecciona un gancho. Guarda antes de salir. El selector superior abre fichas guardadas. Los cambios simultáneos se detectan por revisión. Si hay conflicto, descarga la ficha JSON desde Resultados antes de recargar.
+2. En Guion visual, completa las escenas. Las duraciones son estimaciones. En Rodaje marca cada toma revisada y prepara la foto o cuadro de portada. Descarga el guion incluso con pendientes.
+3. En el flujo habitual de Reels Studio, usa `./reel nuevo` y `./reel transcribir` con los archivos propios. Guarda y recarga el taller. Montaje lee los originales por nombre y los tiempos de trabajo/*.palabras.json. Selecciona proyecto, clip y palabra inicial y final por escena. El texto grabado se muestra junto al previsto. Si la frase cruza clips, añade otra escena. Confirma que los fragmentos coinciden con la intención al escucharlos en el editor.
+4. Aprueba únicamente tras revisar el material. Descarga cortes-propuestos.json con formato y cortes de voz. Es una propuesta separada. Para un proyecto nuevo sin plan, revisa el archivo antes de usarlo como plan.json. En proyectos existentes conserva el plan y añade solo los cambios deseados en el editor. Completa B-roll, créditos, sonido y portada con el guion visual y el flujo nativo. Ejecuta `./reel armar <proyecto> --simular` antes del borrador. El taller no escribe en proyectos ni renderiza. Las funciones de portada de Claude requieren una versión del editor que las incluya.
+5. En Resultados registra métricas manuales y pulsa Actualizar métricas. Usa Guardar para conservarlas. El sistema compara por pilar, audiencia, formato y ventana con al menos seis fichas más. Las notas se quedan en la ficha hasta que Alfonso decida convertirlas en criterios de marca.
 
-| Brief | Destino en editor actual |
-|---|---|
-| Formato vertical / horizontal | formato |
-| Selección de palabras reales de voz | cortes (tiempos de origen, no los del brief) |
-| Evidencia visual | broll (archivo autorizado, desde, inicio/hasta, motivo, razon) |
-| Título, fecha, concepto necesario | textos o gancho si realmente aporta |
-| Ambiente | sonido/adelanto_sonido/cola_sonido de B-roll según material |
-| Toma que falta | faltantes si rama lo admite; si no, tabla de pendientes separada |
-| Tipografía alternativa | tipografia solo si la rama la admite y Alfonso la aprueba |
-| Portada | archivo separado tras revisar composición; no es gancho |
-| Collage sobre rostro | propuesta de capa transparente mediante flujo HyperFrames local, si aporta y se valida; no afirmar soporte nativo de collage |
-| CTA / hipótesis / métricas | brief separado, no claves inventadas en plan.json |
+## Datos y pruebas
+Las fichas viven en ~/.reels-studio/aop.sqlite, fuera del repositorio. Para respaldarlas copia esa base con el servidor cerrado. El JSON descargable sirve para consulta. El navegador recibe las transcripciones locales al cargar. Evita usar máquinas compartidas y no subas fichas con datos sensibles a GitHub.
 
-Los porcentajes de beats son guías de escritura, no segundos del Reel final ni coordenadas de corte. Resolver sobre transcripción real y tiempos del motor. No renderizar ejemplos sin clips.
-
-## Eventual integración técnica (separada de este PR)
-Tras que Claude termine y Alfonso autorice, revisar si el editor ya ofrece un módulo de preproducción. Si no, proponer: selector de plantilla que lee catálogo versionado, brief por proyecto, guion/shot list editable, pasar a transcripción y tabla visual sin generar plan inválido, estado de aprobación. No duplicar el editor ni sustituir sus operaciones. Añadir pruebas de validación del catálogo (IDs únicos, formatos válidos, beats ordenados 0–100), compatibilidad con plan existente y preservación de ediciones manuales. Cualquier cambio en scripts/web requiere coordinación, rama separada y pruebas del motor.
+Desde creativo/aop, ejecuta `python pruebas.py` para las pruebas con Python y Playwright con Chromium instalado. `node pruebas.js` verifica la lógica por separado. Las pruebas usan datos ficticios. El módulo en uso normal solo requiere Python y navegador.

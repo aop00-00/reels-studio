@@ -1,4 +1,7 @@
 # AOP · Sistema de dirección creativa v1
+ 
+[Plan por fases](PLAN.md) · [Abrir el taller local](integracion.md) · Ejecuta `python creativo/aop/estudio.py` desde la raíz.
+
 Estado: propuesta editorial de lanzamiento para revisión de Alfonso. 27 dic 2026.
 
 Este directorio es **preproducción**: no es el motor de edición ni un nuevo esquema de plan.json. Puede evolucionar independientemente de Claude Code. No modifica `marca/`, `scripts/`, `.claude/`, originales, proyectos ni las reglas ya aprobadas. La estrategia personal V2 (6 nov 2026) es el contexto conceptual; este documento la aterriza a los dos formatos solicitados en diciembre.
@@ -44,7 +47,7 @@ Escribir para hablar: frases de respiración natural, palabras que Alfonso usar�
 
 ## Recursos
 - [Benchmark de referencias](benchmark.md): observaciones y límites.
-- [Plantillas narrativas](plantillas.json): catálogo legible por humanos y máquinas, no importación automática.
+- [Plantillas narrativas](plantillas.json): catálogo legible por humanos y máquinas, cargado por el taller local.
 - [Guía de portadas y rodaje](produccion.md): criterios visuales, shot list y control.
 - [Primeros tres guiones](primeros-reels.md): borradores y guiones visuales, con tomas pendientes.
 - [Integración segura](integracion.md): cómo transformar un brief aprobado al editor.

@@ -1,0 +1,18 @@
+*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#232e29;font:16px/1.5 system-ui}
+header,footer,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#1d332d;color:#fff;padding:16px 5vw}strong{font: bold 26px Georgia}i{color:#d9c49b}header select{width:min(320px,90vw)}#status{margin-left:auto;font-size:14px}
+main,footer{max-width:1120px;margin:auto;padding:24px}footer{border-top:1px solid #ccc;gap:24px}
+h1,h2,h3{font:normal 44px/1.1 Georgia;margin:18px 0}h2{font-size:29px}h3{font-size:23px}
+nav{border-bottom:1px solid #c6ccc4;gap:3px;margin:24px 0}nav button{background:transparent;border:0;border-radius:0;border-bottom:3px solid transparent}nav .active{border-color:#386853;font-weight:bold}
+button,select,input,textarea{font:inherit;color:inherit;background:white;border:1px solid #c9cec6;border-radius:7px;padding:10px 13px}
+button,select{cursor:pointer;color:#1e382e}button:hover{background:#e7eddd}button.primary,#save{background:#d9edaa;border-color:#a5bc78;color:#23372b}
+input,textarea,select{width:100%;min-width:0}textarea{resize:vertical;min-height:85px}input[type=checkbox]{width:auto}
+label{display:grid;gap:5px;font-size:14px;font-weight:600}label>*{font-weight:400;font-size:16px}
+article,.box{border:1px solid #d8dcd1;background:#fff;border-radius:14px;padding:22px;margin-bottom:16px}
+.grid,.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cards article{display:flex;flex-direction:column;align-items:flex-start}.cards button{margin-top:auto}
+small,p{color:#53665d}small{font-size:14px}p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#285d47}
+.row>*{flex:1}.row button{flex:none}.wide{grid-column:1/-1}article h3{margin-top:0}
+.notice{background:#ede8d6;padding:13px;border-radius:6px}details{margin:14px 0}summary{cursor:pointer}
+@media(max-width:740px){.grid,.cards{grid-template-columns:1fr}h1{font-size:34px}header select{order:4;width:100%}main{padding:15px}article{padding:15px}.row>*{flex-basis:100%}}
+@media print{header,nav,footer,button{display:none}article{break-inside:avoid}}
