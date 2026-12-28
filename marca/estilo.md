@@ -8,3 +8,4 @@ Solo entra aquí lo que el usuario pidió o aprobó con sus palabras. Mandan sob
 | 2 | ambos | Nada que parezca hecho por IA o de plantilla | Lo pidió, dic 2026 |
 | 3 | horizontal | Cinematográfico, con tomas amplias | Lo pidió, 22 dic 2026 |
 | 4 | vertical | Cercano: close-ups y tomas cerradas, con un estilo distinto al horizontal | Lo pidió, 22 dic 2026 |
+| 5 | ambos | Letra `deportiva` en vertical y `documental` en horizontal | Aprobó la propuesta, 28 dic 2026 |

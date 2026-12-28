@@ -1,5 +1,14 @@
 {
  "vocabulario": [],
+ "tipografia": "deportiva",
+ "tipografias": {
+  "documental": {"titulo": "Source Serif 4 Display Bold", "texto": "Source Sans 3 Semibold", "escala_titulo": 1.19, "escala_texto": 1.07},
+  "editorial": {"titulo": "DM Serif Display", "texto": "DM Sans SemiBold", "escala_titulo": 1.18, "escala_texto": 0.99},
+  "cine": {"titulo": "Instrument Serif", "texto": "Figtree SemiBold", "escala_titulo": 1.03, "escala_texto": 0.90},
+  "clasica": {"titulo": "Libre Caslon Text Bold", "texto": "Work Sans SemiBold", "escala_titulo": 0.92, "escala_texto": 1.15},
+  "deportiva": {"titulo": "Oswald SemiBold", "texto": "Barlow SemiBold", "escala_titulo": 1.20, "escala_texto": 1.02},
+  "titular": {"titulo": "Bebas Neue", "texto": "Inter SemiBold", "escala_titulo": 1.19, "escala_texto": 1.03}
+ },
  "subtitulos": {"modo": "frase", "fuente": "Segoe UI Semibold", "tamano": 82, "color": "#FFFFFF", "resaltado": "#FFD400", "borde": "#101010", "grosor_borde": 2.5, "sombra": 0.5, "mayusculas": false, "palabras": 5, "caracteres": 20, "margen_inferior": 580},
  "gancho": {"fuente": "Cambria Bold", "tamano": 92, "margen_superior": 300},
  "textos": {
@@ -11,6 +20,7 @@
  "audio": {"reduccion_ruido": 10},
  "formatos": {
   "horizontal": {
+   "tipografia": "documental",
    "subtitulos": {"tamano": 74, "palabras": 8, "caracteres": 36, "margen_inferior": 90, "grosor_borde": 1.5},
    "gancho": {"tamano": 104, "margen_superior": 110},
    "textos": {"margen_izquierdo": 160, "fecha": {"tamano": 116, "y": 110}, "nombre": {"tamano": 80, "tamano2": 58, "y": 860}, "dato": {"tamano": 116, "tamano2": 58, "y": 110}}

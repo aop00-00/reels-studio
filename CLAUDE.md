@@ -72,7 +72,7 @@ Los tiempos son segundos del Reel final. Donde dice *momento* también vale `{"f
 - `efectos`: `[{"tipo": "golpe|aire|clic", "en": momento, "volumen": 0.3}]`. Ninguno por defecto.
 - `musica`: `{"archivo": "fondo.mp3", "volumen": 0.18}`, de `marca/musica/`. Baja sola con la voz. Su licencia se anota en `marca/musica/creditos.json`, o el control da ERROR: `{"fondo.mp3": {"titulo", "autor", "licencia": "CC BY 4.0", "licencia_url", "fuente_url", "origen": "usuario"}}` (`"origen": "propio"` si la hizo el usuario).
 - `capas`: `[{"archivo": "rotulo.webm", "inicio": momento, "duracion": 2}]`. Animaciones sobre todo el cuadro, sin audio.
-- `subtitulos` (true), `correcciones` (`{"cobi brayan": "Kobe Bryant"}`, una o varias palabras tal como salen en la transcripción, en todo el Reel), `pausa_maxima` (0.45; acorta pausas mayores si se ahorra al menos 0.25 s, 0 lo desactiva; `armar` imprime cada una; un B-roll `respirar` encima la conserva), `aire` (0.25 s después de la última palabra).
+- `tipografia`: la pareja de letras del Reel (ver Marca); si no se pone, la del formato. `subtitulos` (true), `correcciones` (`{"cobi brayan": "Kobe Bryant"}`, una o varias palabras tal como salen en la transcripción, en todo el Reel), `pausa_maxima` (0.45; acorta pausas mayores si se ahorra al menos 0.25 s, 0 lo desactiva; `armar` imprime cada una; un B-roll `respirar` encima la conserva), `aire` (0.25 s después de la última palabra).
 
 Todo lo importante, entre x 90-890 e y 270-1480: fuera de ahí lo tapa Instagram. En horizontal, entre x 160-1690 e y 70-1010 del cuadro de 1920x1080.
 
@@ -88,7 +88,9 @@ Solo si aportan algo que `textos` no puede. Copiar `plantillas/rotulo` a `proyec
 `check` avisa de fuentes locales, zona de TikTok y primer cuadro vacío: en esta plantilla es normal.
 
 ## Marca
-`marca/marca.json`: tipografía, tamaños, colores y `vocabulario` (nombres propios que la transcripción debe reconocer). `subtitulos.modo`: `frase` o `palabra` (resalta cada palabra). Cambria y Segoe UI vienen con Windows (evitar Georgia: dibuja chicas las cifras); otras fuentes, en `marca/fuentes/`.
+`marca/marca.json`: tipografías, tamaños, colores y `vocabulario` (nombres propios que la transcripción debe reconocer). `subtitulos.modo`: `frase` o `palabra` (resalta cada palabra). Los tamaños valen para cualquier letra: cada tipografía trae su escala.
+
+Tipografías (gratuitas, en `marca/fuentes/` con su licencia): `documental` (Source Serif + Source Sans; la de siempre en horizontal), `editorial` (DM Serif Display + DM Sans), `cine` (Instrument Serif + Figtree), `clasica` (Libre Caslon + Work Sans), `deportiva` (Oswald + Barlow; la de siempre en vertical), `titular` (Bebas Neue + Inter) y `propia` (las `fuente` escritas en `marca.json`: Cambria y Segoe UI, de Windows). `./reel tipografias [proyecto]` hace una hoja con todas sobre una toma. Una sola por Reel. Al agregar otra: archivo y licencia OFL en `marca/fuentes/`, y evitar las que dibujan chicas las cifras (Georgia, Playfair).
 
 ## Notas técnicas
 - Usa la GPU solo si NVENC abre de verdad; si no, libx264. FFmpeg 9 exige driver NVIDIA 610 o superior.

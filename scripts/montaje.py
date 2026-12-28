@@ -21,6 +21,8 @@ trabajo/linea.json describe el resultado. Tiempos en segundos del Reel final sal
 """
 import difflib, functools, io, itertools, math, os, re, subprocess, sys, unicodedata
 
+from pathlib import Path
+
 from comun import (FFS, FPS, H, IMAGEN, RAIZ, SR, VIDEO, W, correr, dentro, escribir, existente, fallo, ff, leer, sondear)
 
 BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
@@ -51,7 +53,7 @@ LISTAS = {
     "capas": "archivo inicio duracion",
 }
 OBJETOS = {"gancho": "texto hasta y", "musica": "archivo volumen"}
-OTRAS = ("formato", "subtitulos", "correcciones", "pausa_maxima", "aire")
+OTRAS = ("formato", "tipografia", "subtitulos", "correcciones", "pausa_maxima", "aire")
 
 
 def usar_formato(plan):
@@ -63,7 +65,30 @@ def usar_formato(plan):
     def unir(a, b):
         return {**a, **{k: unir(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v for k, v in b.items()}}
     marca = leer(RAIZ / "marca/marca.json")
-    return unir(marca, marca.get("formatos", {}).get(FORMATO, {}))
+    return con_tipografia(unir(marca, marca.get("formatos", {}).get(FORMATO, {})), plan if isinstance(plan, dict) else {})
+
+
+def con_tipografia(marca, plan):
+    """Pone la pareja de letras del plan o, si no dice, la del formato. «propia» deja las fuentes escritas en marca.json.
+
+    Los tamaños de marca.json valen para cualquier letra: cada pareja trae su escala para que las mayúsculas midan lo mismo."""
+    todas = marca.get("tipografias", {})
+    marca["tipografia"] = opcion(plan, "tipografia", (*todas, "propia"), marca.get("tipografia", "propia"), "plan.json")
+    if marca["tipografia"] == "propia":
+        return marca
+    if marca["tipografia"] not in todas:
+        fallo(f"marca.json: la tipografía «{marca['tipografia']}» no está en 'tipografias'")
+    t, d = todas[marca["tipografia"]], marca["textos"]
+
+    def poner(x, *claves):
+        for n, clave in claves:
+            x[f"fuente{n}"], x[f"tamano{n}"] = t[clave], round(x.get(f"tamano{n}", x["tamano"]) * t[f"escala_{clave}"])
+    poner(marca["subtitulos"], ("", "texto"))
+    poner(marca["gancho"], ("", "titulo"))
+    poner(d["fecha"], ("", "titulo"))
+    poner(d["nombre"], ("2", "texto"), ("", "texto"))
+    poner(d["dato"], ("2", "texto"), ("", "titulo"))
+    return marca
 
 
 def color_de(d, donde):
@@ -644,7 +669,7 @@ def letra(fuente):
 
 @functools.cache
 def fuente_pil(nombre):
-    """(letra a 1000 px, alto total de su línea) para medir textos; None si no está en marca/fuentes ni en Windows."""
+    """(letra a 1000 px, alto de su línea, altura hasta la base) para medir textos; None si no está en marca/fuentes ni en Windows."""
     from PIL import ImageFont
     rutas = {}
     for f in (RAIZ / "marca/fuentes").glob("*.[ot]tf"):
@@ -663,7 +688,17 @@ def fuente_pil(nombre):
         f = ImageFont.truetype(rutas[nucleo(nombre)], 1000)
     except (KeyError, OSError):
         return None
-    return f, sum(f.getmetrics())
+    return f, *metricas(f.path)
+
+
+def metricas(ruta):
+    """Alto de línea y altura hasta la base, a 1000 px por eme. libass usa las medidas «win» de la fuente, no las de Pillow."""
+    d = Path(ruta).read_bytes()
+    i = int.from_bytes(d[12:16]) if d[:4] == b"ttcf" else 0
+    tablas = {d[k:k + 4]: int.from_bytes(d[k + 8:k + 12]) for k in range(i + 12, i + 12 + 16 * int.from_bytes(d[i + 4:i + 6]), 16)}
+    eme = int.from_bytes(d[tablas[b"head"] + 18:tablas[b"head"] + 20])
+    sube, baja = (int.from_bytes(d[tablas[b"OS/2"] + k:tablas[b"OS/2"] + k + 2]) * 1000 / eme for k in (74, 76))
+    return sube + baja, sube
 
 
 def caja_texto(renglones, y, x=None, borde=3):
@@ -673,7 +708,7 @@ def caja_texto(renglones, y, x=None, borde=3):
         if not (m := fuente_pil(fuente)):
             return None
         k = tam / m[1]
-        a, b, c, d = (v * k for v in m[0].getbbox(txt))
+        a, b, c, d = (v * k + (m[2] * k if n % 2 else 0) for n, v in enumerate(m[0].getbbox(txt, anchor="ls")))
         izq = x if x is not None else W / 2 - (c - a) / 2 - a
         cs.append((izq + a - borde, y + b - borde, izq + c + borde, y + d + borde))
         y += salto
@@ -832,8 +867,8 @@ def ass(subs, textos, gancho, marca):
          "ScaledBorderAndShadow: yes", "YCbCr Matrix: TV.709", "", "[V4+ Styles]",
          "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,"
          "StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding",
-         f"Style: Sub,{e['fuente']},{e['tamano']},{color},&H0,{ass_color(e['borde'])},&H0,"
-         f"0,0,0,0,100,100,0,0,1,2,0,2,90,90,{e['margen_inferior']},1",
+         f"Style: Sub,{e['fuente'].removesuffix(' Bold')},{e['tamano']},{color},&H0,{ass_color(e['borde'])},&H0,"
+         f"{-e['fuente'].endswith(' Bold')},0,0,0,100,100,0,0,1,2,0,2,90,90,{e['margen_inferior']},1",
          "", "[Events]", "Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"]
 
     def poner(ini, fin, txt, tags="", k=1):
