@@ -3,7 +3,7 @@ import argparse, os, shutil, subprocess, sys
 from pathlib import Path
 
 from comun import AUTO_EDITOR, FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
-import biblioteca, control, diagnostico, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
+import biblioteca, control, diagnostico, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias, voz  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
 
 
 def nuevo(a):
@@ -67,14 +67,18 @@ def transcribir(a):
     for c in clips(p):
         info = sondear(c)
         md += [f"## {c.name} ({info['dur']:.1f} s)", ""]
-        palabras = []
+        palabras, segmentos = [], []
         if info["audio"]:
-            segs, _ = modelo.transcribe(audio16k(c), language=a.idioma, word_timestamps=True, vad_filter=True,
+            audio = audio16k(c)
+            segs, _ = modelo.transcribe(audio, language=a.idioma, word_timestamps=True, vad_filter=True,
                                         condition_on_previous_text=False,
                                         hotwords=", ".join(marca.get("vocabulario", [])) or None)
             for s in segs:
-                md.append(f"- [{s.start:.2f} - {s.end:.2f}] {s.text.strip()}")
-                palabras += [{"t": w.word.strip(), "i": round(w.start, 3), "f": round(w.end, 3)} for w in s.words]
+                suyas = [{"t": w.word.strip(), "i": round(w.start, 3), "f": round(w.end, 3)} for w in s.words]
+                palabras += suyas
+                segmentos.append((suyas, s))
+            voz.ajustar(palabras, audio)
+            md += [f"- [{(ps[0]['i'] if ps else s.start):.2f} - {(ps[-1]['f'] if ps else s.end):.2f}] {s.text.strip()}" for ps, s in segmentos]
         if not palabras:
             md.append("- (sin voz)")
         escribir(p / "trabajo" / f"{c.stem}.palabras.json", palabras)
