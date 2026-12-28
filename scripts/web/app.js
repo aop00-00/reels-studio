@@ -49,11 +49,14 @@ function ayuda() {
   dialogo(h('h3', {style: {marginTop: 0}}, 'Atajos'), h('dl', {}, ...filas.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])));
 }
 $('#ayuda').onclick = ayuda;
+let conTab = false;  // si se llegó al botón con el teclado, el espacio lo pulsa
+document.addEventListener('pointerdown', () => { conTab = false; }, true);
 document.addEventListener('keydown', ev => {
+  if (ev.key === 'Tab') conTab = true;
   if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d?.linea) return;
   if (ev.target.type === 'range' && /^(Arrow|Home|End)/.test(ev.key)) return;
   const f = ATAJOS[(ev.ctrlKey || ev.metaKey ? 'Ctrl+' : '') + (ev.key.length === 1 ? ev.key.toLowerCase() : ev.key)];
-  if (!f || ev.target.closest('button') && ev.key === ' ') return;
+  if (!f || ev.key === ' ' && conTab && ev.target.closest('button')) return;  // tras un clic, el espacio sigue siendo reproducir
   ev.preventDefault();
   f(ev);
 });

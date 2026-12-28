@@ -2,8 +2,8 @@
 import argparse, os, shutil, subprocess, sys
 from pathlib import Path
 
-from comun import FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
-import biblioteca, control, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
+from comun import AUTO_EDITOR, FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
+import biblioteca, control, diagnostico, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
 
 
 def nuevo(a):
@@ -92,7 +92,7 @@ def silencios(a):
     if s.exists() and not a.rehacer:
         fallo(f"ya existe {s.name}; si lo creó este comando y quieres repetirlo, usa --rehacer")
     parcial = p / "trabajo" / s.name
-    correr([RAIZ / "bin/auto-editor.exe", c, "--margin", a.margen, "--no-open", "-o", parcial])
+    correr([AUTO_EDITOR, c, "--margin", a.margen, "--no-open", "-o", parcial])
     os.replace(parcial, s)  # cambia el nombre de lugar: nunca escribe dentro de un archivo enlazado
     print(f"{s}  {sondear(c)['dur']:.1f}s -> {sondear(s)['dur']:.1f}s")
 
@@ -196,7 +196,7 @@ def main():
     x = s.add_parser("revisar", help="revisar un mp4"); x.add_argument("archivo", type=Path); x.set_defaults(f=revisar)
     x = s.add_parser("lista", help="estado de los proyectos"); x.set_defaults(f=lista)
     x = s.add_parser("probar", help="pruebas automáticas del programa, tras cambiar algo en scripts/"); x.add_argument("parte", nargs="?", help="solo una: montaje, archivos..."); x.set_defaults(f=probar)
-    for m in (editor, notas, frases, portada, biblioteca, fotos, control, tipografias, respaldo):
+    for m in (editor, notas, frases, portada, diagnostico, biblioteca, fotos, control, tipografias, respaldo):
         m.registrar(s)
     a = ap.parse_args()
     a.f(a)

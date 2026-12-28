@@ -43,6 +43,9 @@ Otros: `./reel control <proyecto>`, `./reel repetidas <proyecto>` (frases dichas
 - La vista previa es fiel en tiempos, encuadre y letras; el sonido y el color `sobrio` son aproximados. Lo exacto está en el borrador, que también se arma desde ahí.
 - `trabajo/editor/` guarda copias ligeras y se puede borrar.
 
+## Instalación
+El usuario instala con doble clic en `instalar.cmd` (repetirlo solo completa lo que falta; pasos en `README.md`). `./reel diagnostico` revisa todo y dice cómo arreglar cada FALTA: correrlo al empezar en una PC nueva o si algo no abre. `--completar` descarga cerca de 2 GB (modelos y auto-editor): avisar antes. Desde PowerShell es `.\reel`. Los programas (winget) los instala el usuario, no Claude.
+
 ## Biblioteca de B-roll
 - `./reel biblioteca agregar <carpeta> [--id x]` registra una carpeta (PC, disco externo o Drive); `fuentes` las lista.
 - `./reel biblioteca indexar [--fuente x] [--limite N] [--descargar] [--limpiar]` analiza solo lo nuevo. Con muchos videos, usar `--limite` y repetir.

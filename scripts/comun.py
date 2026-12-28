@@ -4,6 +4,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 FFS = RAIZ / ".claude/skills/ffmpeg-skill/scripts"
+AUTO_EDITOR = RAIZ / "bin" / ("auto-editor.exe" if os.name == "nt" else "auto-editor")
 FPS, W, H, SR = 30, 1080, 1920, 48000
 VIDEO = {".mp4", ".mov", ".mkv", ".m4v", ".webm", ".avi"}
 IMAGEN = {".png", ".jpg", ".jpeg", ".webp"}
