@@ -241,7 +241,6 @@ function notice(){
   if(past)html+=part('Versiones anteriores',past.list.length?'Se conservan las últimas 40, las 10 aprobadas más recientes y las que marques.':'Todavía no hay. Cada vez que guardas, la versión que reemplazas queda aquí.',
     past.list.map((v,i)=>'<p>'+esc('Reemplazada el '+when(v.when)+(v.pin&2?' · estuvo aprobada':'')+(v.item?' · '+(v.item.title||'Sin título'):' · '+v.why))+'</p>'+(v.item?button('restore','Abrir esta versión',i):button('rawold','Descargar como está',i))+button('keep',v.pin&1?'Dejar de conservar':'Conservar siempre',i)).join('')+button('dismiss','Cerrar'));
   $('notice').innerHTML=html;
-  document.documentElement?.style.setProperty('scroll-padding-top',$('notice').offsetHeight+'px'); // que no tape el campo al llegar con el teclado
 }
 const history=(id,rev)=>work('',async()=>{past={id,rev,list:await ask('history/'+id)};shelf=null;idle('')});
 async function switchTo(id){
@@ -343,7 +342,7 @@ document.addEventListener('click',e=>{
     case 'ascopy':open({...incoming.item,id:crypto.randomUUID(),title:incoming.item.title+' (copia)'});return tell('Abierta sin guardar');
     case 'recover':{
       const kind=data.store?.kind,stays=p&&(dirty||kind==='danada'||kind==='falta'); // la de la pantalla puede ser la única que queda
-      if(!confirm((!i?'Empezarás sin fichas.':kind==='danada'?'Se usará esa copia. Las fichas que todavía se pueden abrir y son más nuevas se conservan.':'Se usará esa copia en lugar de todas tus fichas de ahora.')
+      if(!confirm((!i?'Empezarás sin fichas.':kind==='danada'?'Se usará esa copia. Las fichas que todavía se pueden abrir y son más nuevas se conservan. Habrá que volver a aprobar los montajes.':'Se usará esa copia en lugar de todas tus fichas de ahora.')
         +(kind==='falta'?'':' Las de ahora se apartan en la carpeta copias, no se borran.')+(stays?' La ficha abierta se queda en pantalla, sin guardar.':'')+' ¿Continuar?'))return;
       return work('Recuperando…',async()=>{
         await ask('recover',{copy:i,kind:kind||null});
@@ -359,4 +358,6 @@ document.addEventListener('click',e=>{
   }
   redraw();
 });
+// el aviso no tapa el campo al que se llega con el teclado, aunque crezca
+globalThis.ResizeObserver&&new ResizeObserver(()=>document.documentElement.style.setProperty('scroll-padding-top',$('notice').offsetHeight+'px')).observe($('notice'));
 ask('data').then(d=>{data=d;render()}).catch(e=>$('page').textContent=e.message); // arranque

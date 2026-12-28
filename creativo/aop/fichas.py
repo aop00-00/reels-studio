@@ -25,6 +25,7 @@ SCENE = {k: "" for k in "id text shot reason sound clip start end from to said".
 TRACKING = {"rev", "version", "date", "distribution", "results", "real", "lesson", "next"}
 
 # Toda escritura en reels debe ser INSERT OR REPLACE: es lo que activa el historial.
+# prepare compara este texto con el de la base: cambiar aunque sea un espacio exige subir VERSION.
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS reels(id TEXT PRIMARY KEY, rev INTEGER, data TEXT)",
     # fija suma 1 si no se borra y 2 si estuvo aprobada; con 0 rota
@@ -174,6 +175,8 @@ def base(db, write=False, create=False):
         yield con
         if write:  # al leer sobra, y en una base dañada fallaría después de haber rescatado lo legible
             con.execute("COMMIT")
+    except UnicodeDecodeError:  # el daño está en la estructura, y hasta el mensaje de SQLite trae bytes que no son texto
+        raise sqlite3.DatabaseError("malformed") from None
     finally:
         con.close()  # sin COMMIT, cerrar deshace todo
 
@@ -204,7 +207,7 @@ def rows(con):
         top = con.execute("SELECT max(rowid) FROM reels").fetchone()[0] or 0
     except sqlite3.DatabaseError:
         top = 20000
-    for k in range(top, 0, -1):
+    for k in (top, *range(min(top - 1, 100000), 0, -1)):  # un número dañado puede ser de billones: no recorrerlos
         try:
             out += con.execute("SELECT id, rev, data FROM reels WHERE rowid=?", (k,)).fetchall()
         except sqlite3.DatabaseError:
@@ -212,14 +215,21 @@ def rows(con):
     return out
 
 
+def integer(value):
+    """El número guardado en una fila. Un disco dañado puede devolver cualquier otra cosa en su lugar."""
+    return value if type(value) is int else 0
+
+
 def read(key, rev, data):
     """Una fila hecha ficha v2. Manda la fila, no lo que diga su texto. Lanza ValueError si no se puede abrir."""
     try:
+        if isinstance(data, bytes):  # el daño puede estar solo en la marca que dice que esto es texto
+            data = data.decode()
         item = loads(data)
         data.encode()  # falla si traía bytes que no son texto
     except (ValueError, TypeError, RecursionError):
         raise ValueError("el contenido está dañado") from None
-    return upgrade({**item, "id": key, "rev": rev or 0} if isinstance(item, dict) else item)
+    return upgrade({**item, "id": key, "rev": integer(rev)} if isinstance(item, dict) else item)
 
 
 def projects(db):
@@ -235,7 +245,7 @@ def projects(db):
         try:
             item = read(key, rev, data)
         except ValueError as e:
-            damaged.append(dict(id=str(key), rev=rev or 0, why=str(e), raw=data if isinstance(data, str) else repr(data)))
+            damaged.append(dict(id=str(key), rev=integer(rev), why=str(e), raw=data if isinstance(data, str) else repr(data)))
             continue
         items.append(item)
         if done := valid(approved.get(key), item):
@@ -271,6 +281,25 @@ def conflict(rev, current, approval=None):
     return Rechazo("Otra ventana guardó cambios en esta ficha. Lo que escribiste sigue aquí.", 409, rev=rev, current=current, approval=approval)
 
 
+def put(con, key, rev, data):
+    """Escribe una ficha y devuelve su aprobación si sigue vigente. La que reemplaza queda en el historial, protegida
+    si era la original v1, no se podía abrir o estuvo aprobada."""
+    row = con.execute("SELECT data FROM reels WHERE id=?", (key,)).fetchone()
+    try:
+        current, approval = get(con, key)
+    except Rechazo:
+        current = approval = None
+    con.execute("INSERT OR REPLACE INTO reels VALUES (?,?,?)", (key, rev, data))
+    pin = 1 if row and (not current or loads(row[0])["version"] != VERSION) else 0
+    now = approval if approval and approval["editorial"] == editorial(read(key, rev, data)) else None
+    if not now:
+        con.execute("DELETE FROM aprobaciones WHERE id=?", (key,))  # no revive aunque se vuelva al texto anterior
+        pin = pin or (2 if approval else 0)
+    if pin:
+        con.execute("UPDATE historial SET fija=? WHERE n=(SELECT max(n) FROM historial WHERE id=?)", (pin, key))
+    return now
+
+
 def save(db, item):
     """Guarda si nadie guardó antes. Devuelve (ficha, aprobación vigente o None)."""
     try:
@@ -281,7 +310,7 @@ def save(db, item):
         raise Rechazo("No se guardó. Corrige:\n" + "\n".join(found))
     key = item["id"]
     with base(db, True) as con:
-        row = con.execute("SELECT rev, data FROM reels WHERE id=?", (key,)).fetchone()
+        row = con.execute("SELECT rev FROM reels WHERE id=?", (key,)).fetchone()
         current = approval = None
         if row:
             try:
@@ -290,18 +319,11 @@ def save(db, item):
                 pass
         if current and content(current) == content(item):  # nada nuevo, o sí se guardó y la respuesta no llegó
             return current, approval
-        rev = (row[0] or 0) if row else item["rev"]
+        rev = integer(row[0]) if row else item["rev"]
         if rev != item["rev"]:
             raise conflict(rev, current, approval)
         item["rev"] = rev + 1
-        con.execute("INSERT OR REPLACE INTO reels VALUES (?,?,?)", (key, item["rev"], json.dumps(item, allow_nan=False)))
-        pin = 1 if row and (not current or loads(row[1])["version"] != VERSION) else 0  # la original v1, o la que no se podía leer
-        now = approval if approval and approval["editorial"] == editorial(item) else None
-        if not now:
-            con.execute("DELETE FROM aprobaciones WHERE id=?", (key,))  # no revive aunque se vuelva al texto anterior
-            pin = pin or (2 if approval else 0)
-        if pin:
-            con.execute("UPDATE historial SET fija=? WHERE n=(SELECT max(n) FROM historial WHERE id=?)", (pin, key))
+        now = put(con, key, item["rev"], json.dumps(item, allow_nan=False))
         for kind, limit in ((0, HISTORY), (2, APPROVED)):
             con.execute("DELETE FROM historial WHERE id=? AND fija=? AND n NOT IN "
                         "(SELECT n FROM historial WHERE id=? AND fija=? ORDER BY n DESC LIMIT ?)", (key, kind, key, kind, limit))
@@ -314,7 +336,7 @@ def history(db, key):
     with base(db) as con:
         found = con.execute("SELECT n, rev, data, cambiada, fija FROM historial WHERE id=? ORDER BY n DESC", (key,)).fetchall()
     for n, rev, data, when, pin in found:
-        entry = dict(n=n, rev=rev, when=when, pin=pin)
+        entry = dict(n=n, rev=integer(rev), when=when, pin=integer(pin))
         try:
             out.append(dict(entry, item=read(key, rev, data)))
         except ValueError as e:
@@ -454,12 +476,14 @@ def prepare(db):
             build(db)
             return None
         with base(db) as con:
-            tables = {x for x, in con.execute("SELECT name FROM sqlite_master")}
+            parts = dict(con.execute("SELECT name, sql FROM sqlite_master"))
             version = con.execute("PRAGMA user_version").fetchone()[0]
             fine = con.execute("PRAGMA integrity_check(1)").fetchone()[0] == "ok"
+            if version == VERSION and not {SCHEMA[0].replace("IF NOT EXISTS ", ""), *SCHEMA[1:-1]} <= set(parts.values()):
+                fine = False  # integrity_check no nota una columna o un disparador alterados
         if version > VERSION:
             return dict(kind="nueva", text="Tus fichas ya se abrieron con una versión más nueva del taller. Actualiza este programa. No cambié nada.")
-        if not fine or "reels" not in tables:
+        if not fine or "reels" not in parts:
             return damaged
         if version < VERSION:
             with base(db, True) as con:  # con el candado puesto nadie guarda entre la copia y el cambio
@@ -473,29 +497,32 @@ def prepare(db):
 
 def legible(db):
     """Las filas de una base dañada que todavía se pueden abrir, la guardada más reciente al final."""
-    def opens(row):
-        try:
-            return read(*row)
-        except ValueError:
-            return None
+    out = []
     try:
         with base(db) as con:
-            return [row for row in reversed(rows(con)) if opens(row)]
+            found = rows(con)
     except (sqlite3.DatabaseError, OSError):
-        return []
+        return out
+    for key, rev, data in reversed(found):
+        try:
+            read(key, rev, data)
+        except ValueError:
+            continue
+        out.append((key, integer(rev), data.decode() if isinstance(data, bytes) else data))
+    return out
 
 
 @alone
 def recover(db, name, damaged=False):
     """Pone una copia, o una base vacía si name es '', en lugar de la actual. La actual se aparta en copias/, no se borra.
-    Si estaba dañada no habrá vuelta atrás: conserva lo que aún se lee y es más nuevo que la copia.
+    Si estaba dañada no habrá vuelta atrás: conserva lo que aún se lee y es más nuevo que la copia, y retira las aprobaciones.
     Con name None no cambia nada: el usuario revisó y así está bien."""
     if name and name not in {c["file"] for c in copies(db)}:
         raise Rechazo("Esa copia ya no está o no se puede leer. Elige otra.")
     place = folder(db)
     try:
         if name is not None:
-            swap(db, place, name, legible(db) if name and damaged else [])
+            swap(db, place, name, legible(db) if name and damaged else None)
     except (sqlite3.DatabaseError, OSError) as e:
         raise Rechazo(why(e), 503) from None
     try:
@@ -515,10 +542,12 @@ def swap(db, place, name, readable):
             duplicate(place / name, work)
         build(work)
         with base(work, True) as con:
-            have = dict(con.execute("SELECT id, coalesce(rev, 0) FROM reels"))
-            for key, rev, data in readable:
-                if (rev or 0) > have.get(key, -1):
-                    con.execute("INSERT OR REPLACE INTO reels VALUES (?,?,?)", (key, rev, data))
+            have = {key: integer(rev) for key, rev in con.execute("SELECT id, rev FROM reels")}
+            for key, rev, data in readable or ():
+                if rev > have.get(key, -1):
+                    put(con, key, rev, data)
+            if readable is not None:  # no se sabe cuáles se retiraron o cambiaron después de la copia
+                con.execute("DELETE FROM aprobaciones")
             # la hora no se repite aunque se recupere varias veces: ninguna ventana abierta confunde estas revisiones con las que ya vio
             con.execute("UPDATE reels SET rev = ?", (time.time_ns() // 10**6,))
             # la primera versión del taller compara también la que va dentro del texto

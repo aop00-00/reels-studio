@@ -92,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def send(self, status, value, mime="application/json"):
-        content = (json.dumps(value, allow_nan=False) if mime == "application/json" else value).encode()
+        content = (json.dumps(value, allow_nan=False, default=repr) if mime == "application/json" else value).encode()
         self.send_response(status)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")

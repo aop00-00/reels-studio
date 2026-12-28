@@ -195,6 +195,22 @@ class Fichas(Base):
         self.db.write_bytes(raw)
         self.assertEqual(fichas.prepare(self.db)["kind"], "danada")
 
+    def test_columna_danada(self):
+        for n, (name, damaged) in enumerate(((b"rev INTEGER, data TEXT,", b"Xev INTEGER, data TEXT,"), (b"cambiada TEXT", b"Xambiada TEXT"),
+                                             (b"aprobaciones(id TEXT PRIMARY KEY, data", b"aprobaciones(id TEXT PRIMARY KEY, Xata"),
+                                             (b"CREATE INDEX", b"CREATE \xd4NDEX"), (b"SELECT id, rev, data FROM reels WHERE id = NEW.id", b"SELECT id, rev, data FROM reels WHERE id < NEW.id"))):
+            with self.subTest(name):
+                self.db = self.home / str(n) / "aop.sqlite"
+                fichas.prepare(self.db)
+                fichas.save(self.db, sheet())
+                fichas.copy(self.db, "diaria")
+                raw = self.db.read_bytes()
+                self.assertEqual(raw.count(name), 1)
+                self.db.write_bytes(raw.replace(name, damaged))
+                self.assertEqual(fichas.prepare(self.db)["kind"], "danada")
+                fichas.recover(self.db, fichas.copies(self.db)[0]["file"], True)
+                self.assertIsNone(fichas.prepare(self.db))
+
     def test_byte_que_no_es_texto(self):
         """Un bit cambiado en una ficha: SQLite da la base por buena. Ni desaparece sin aviso ni detiene a las demás."""
         for first in (True, False):
@@ -254,6 +270,22 @@ class Fichas(Base):
         self.assertEqual(fichas.history(self.db, "igual"), [])  # solo pasa lo que es más nuevo
         fichas.recover(self.db, name.replace("diaria", "anterior"))  # con la base sana, la copia manda
         self.assertEqual({x["id"]: x["idea"] for x in fichas.projects(self.db)[0]}["a"], "vieja")
+
+    def test_dano_que_cambia_el_tipo(self):
+        """SQLite da por buenos números y textos que ya no lo son: todo tiene que poder llegar a la pantalla."""
+        fichas.prepare(self.db)
+        for key in ("a", "b", "c", "d"):
+            fichas.save(self.db, sheet(id=key))
+            fichas.save(self.db, sheet(id=key, rev=1, idea="otra"))
+        for sql in ("UPDATE reels SET data = CAST(data AS BLOB) WHERE id='a'", "UPDATE reels SET rev = x'ff', data = x'ff00' WHERE id='b'",
+                    "UPDATE reels SET rev = x'ff' WHERE id='c'", "UPDATE historial SET rev = x'ff', cambiada = x'ff', fija = 'x' WHERE id='d'"):
+            query(self.db, sql)
+        self.assertIsNone(fichas.prepare(self.db))
+        items, damaged, _, _ = fichas.projects(self.db)
+        self.assertEqual(({x["id"]: x["rev"] for x in items}, [(x["id"], x["rev"]) for x in damaged]), ({"a": 2, "c": 0, "d": 2}, [("b", 0)]))
+        self.assertEqual([(v["rev"], v["pin"]) for v in fichas.history(self.db, "d")], [(0, 0)])
+        for key, rev in (("a", 2), ("b", 0), ("c", 0)):
+            self.assertEqual(fichas.save(self.db, sheet(id=key, rev=rev, idea="sigue"))[0]["rev"], rev + 1)
 
     def test_volver_a_la_primera_version(self):
         self.before(old("a", idea="ñandú 🎬"), old("b"))
@@ -520,6 +552,27 @@ class Fichas(Base):
             except sqlite3.DatabaseError:
                 break
         self.assertGreaterEqual(len(fichas.projects(self.db)[0]), 45)
+
+    def test_posicion_danada(self):
+        """Un número interno enorme no deja al taller buscando para siempre."""
+        fichas.prepare(self.db)
+        for n in range(60):
+            fichas.save(self.db, sheet(id=f"k{n}", idea="texto " * 700))
+        query(self.db, "UPDATE reels SET rowid = 4372878839225 WHERE id = 'k59'")
+        good = self.db.read_bytes()
+        for at in range(4096 * 5, len(good), 4096):
+            self.db.write_bytes(good[:at] + bytes(4096) + good[at + 4096:])
+            try:
+                if query(self.db, "SELECT max(rowid) FROM reels")[0][0] > 1e12:
+                    query(self.db, "SELECT data FROM reels ORDER BY rowid DESC")
+            except sqlite3.DatabaseError:
+                if query(self.db, "SELECT max(rowid) FROM reels"):
+                    break
+        start = time.monotonic()
+        found = [x["id"] for x in fichas.projects(self.db)[0]]
+        self.assertGreaterEqual(len(found), 45)
+        self.assertIn("k59", found)
+        self.assertLess(time.monotonic() - start, 20)
 
     def test_revisiones_y_vecinas(self):
         fichas.prepare(self.db)
@@ -1055,6 +1108,39 @@ class Seguridad(Servidor):
         self.assertEqual(self.call("POST", "recover", dict(copy=copy, kind="danada"))[0], 200)
         self.assertEqual(sorted(x["id"] for x in json.loads(self.call("GET", "data")[1])["items"]), ["f1", "nueva"])
 
+    def test_danos_que_llegan_a_la_pantalla(self):
+        self.call("GET", "data")
+        fichas.save(self.db, sheet())
+        fichas.save(self.db, sheet(rev=1, idea="otra"))
+        query(self.db, "UPDATE historial SET cambiada = x'ff'")
+        query(self.db, "INSERT INTO reels VALUES ('rota', x'ff', x'ff00')")
+        self.assertEqual([len(json.loads(self.call("GET", "data")[1])[k]) for k in ("items", "damaged")], [1, 1])
+        self.assertEqual(len(json.loads(self.call("GET", "history/f1")[1])), 1)
+
+    def test_un_dano_no_revive_aprobaciones(self):
+        """Retirada después de la copia: al mezclar la ficha nueva con la copia no puede volver."""
+        self.film()
+        self.call("GET", "data")
+        x, _ = fichas.save(self.db, sheet(speech(0, 1)))
+        fichas.save(self.db, sheet(speech(3, 4), id="igual"))
+        y, _ = fichas.save(self.db, sheet(speech(6, 7), id="cambia"))
+        material.approve(self.db, self.root, "cambia", 1)
+        done = material.approve(self.db, self.root, "f1", 1)
+        material.approve(self.db, self.root, "igual", 1)
+        copy = fichas.copy(self.db, "diaria").name
+        material.revoke(self.db, "f1", done["huella"])
+        material.revoke(self.db, "igual", fichas.projects(self.db)[2]["igual"]["huella"])
+        fichas.save(self.db, {**x, "lesson": "no usar: falta el permiso"})
+        fichas.save(self.db, {**y, "idea": "otra"})
+        raw, page = bytearray(self.db.read_bytes()), query(self.db, "SELECT rootpage FROM sqlite_master WHERE name='historial_id'")[0][0]
+        raw[(page - 1) * 4096:page * 4096] = bytes(4096)
+        self.db.write_bytes(raw)
+        self.assertEqual(self.call("POST", "recover", dict(copy=copy, kind="danada"))[0], 200)
+        data = json.loads(self.call("GET", "data")[1])
+        self.assertEqual((data["approvals"], [x["lesson"] for x in data["items"] if x["id"] == "f1"]), ({}, ["no usar: falta el permiso"]))
+        self.assertEqual(self.call("POST", "export", dict(id="f1", huella=done["huella"]))[0], 409)
+        self.assertEqual([v["pin"] for v in fichas.history(self.db, "cambia")], [2])  # la que estuvo aprobada sigue protegida
+
     def test_plantilla_mal_escrita(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(app, "HERE", Path(temp)):
             data = json.loads((app.ROOT / "creativo/aop/plantillas.json").read_text(encoding="utf-8"))
@@ -1388,6 +1474,11 @@ class Navegador(Servidor):
         page.keyboard.type("4")
         self.assertGreater(before, 200)
         self.assertEqual(page.evaluate("scrollY"), before)  # el aviso no lo tapa: la página no brinca
+        page.set_viewport_size(dict(width=500, height=800))
+        page.wait_for_function("() => document.documentElement.style.scrollPaddingTop === document.getElementById('notice').offsetHeight + 'px'")
+        tall = page.evaluate("document.getElementById('notice').offsetHeight")
+        page.evaluate("document.querySelector('#notice p').textContent += ' más texto'.repeat(60)")  # crece sin volver a dibujarse
+        page.wait_for_function("t => parseInt(document.documentElement.style.scrollPaddingTop) > t", arg=tall)
 
     def test_menos_fichas(self):
         fichas.prepare(self.db)
