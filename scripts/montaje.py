@@ -257,10 +257,10 @@ def tramos(plan, p, guardar=()):
                 rangos[-1][1] = fin
                 rangos.append([sigue, k["fin"], {"duracion": round(sigue - fin, 2), "antes": x["t"], "despues": y["t"], "id": (n, y["i"])}])
         for i, f2, quitada in rangos:
+            suyas = [w for w in k["pal"] if i <= (w["i"] + w["f"]) / 2 < f2]  # antes de mover i: ese ajuste se comía una «y» al empezar
             if out and out[-1]["ruta"] == k["f"] and abs(out[-1]["f"] - i) < 1e-6:
                 i = out[-1]["i"] + out[-1]["cuadros"] / FPS  # cortes seguidos: continúa justo donde quedó el anterior
-            out.append({**k["c"], "ruta": k["f"], "i": i, "f": f2, "cuadros": max(1, math.ceil((f2 - i) * FPS - 0.01)), "corte": n, "quitada": quitada,
-                        "pal": [w for w in k["pal"] if i <= (w["i"] + w["f"]) / 2 < f2]})
+            out.append({**k["c"], "ruta": k["f"], "i": i, "f": f2, "cuadros": max(1, math.ceil((f2 - i) * FPS - 0.01)), "corte": n, "quitada": quitada, "pal": suyas})
     b = 0
     for t in out:
         t["base"], b = b, b + t["cuadros"]

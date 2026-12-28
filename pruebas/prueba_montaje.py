@@ -1,4 +1,5 @@
 import json, unittest
+from unittest import mock
 
 from base import Caso
 import control, montaje
@@ -14,6 +15,18 @@ class Tiempos(Caso):
     def resolver(self, **extra):
         plan = self.plan(**extra)
         return montaje.resolver(self.p, plan, montaje.usar_formato(plan))
+
+    def test_no_pierde_una_palabra_corta_entre_cortes_seguidos(self):
+        """«solo | y nadie»: la «y» dura casi nada y el segundo corte empieza donde terminó el cuadro anterior."""
+        for ms in range(0, 34, 3):
+            t, ws = 0.3, []
+            for w, d in (("Entreno", 0.3), ("solo", 0.3 + ms / 1000), ("y", 0.02), ("nadie", 0.3), ("mira", 0.3)):
+                ws.append({"t": w, "i": round(t, 3), "f": round(t + d, 3)})
+                t = ws[-1]["f"]
+            plan = {"cortes": [{"clip": "toma.mp4", "inicio": ws[a]["i"], "fin": ws[z]["f"]} for a, z in ((0, 1), (2, 4))]}
+            with mock.patch.object(montaje, "leer", lambda f: ws):
+                ts = montaje.tramos(plan, self.p)
+            self.assertEqual([w["t"] for w in montaje.palabras(ts, plan)], [w["t"] for w in ws], ms)
 
     def test_quita_pausas_largas(self):
         r = self.resolver()
