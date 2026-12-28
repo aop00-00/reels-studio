@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "estado": "borradores propuestos; no son transcripciones ni planes ejecutables",
+  "ejemplos": [
+    {
+      "id": "software",
+      "template": "reflection",
+      "format": "vertical",
+      "pillar": "tecnologia",
+      "duration": 43,
+      "distribution": "Trial",
+      "title": "El problema no era el software",
+      "hypothesis": "un problema empresarial reconocible produce conversación cualificada.",
+      "cover": "El problema no era el software",
+      "coverShot": "Foto propia con libreta o pizarra",
+      "shoot": "Primeros encargos: TH01, TH02, WK02, WK04, CV01. Alternativa a demo: explicar con pizarra propia, no stock genérico. Confirmar que la experiencia inicial representa a Alfonso.",
+      "scenes": [
+        {
+          "estimado": [0, 6],
+          "text": "Cuando empecé a desarrollar software para empresas, pensaba que la parte complicada iba a ser programar.",
+          "shot": "TH01 a cámara",
+          "reason": "gancho, contexto personal",
+          "sound": "voz"
+        },
+        {
+          "estimado": [6, 14],
+          "text": "Pero entre más conozco cómo trabajan, más me doy cuenta de que el verdadero reto es entender qué problema estamos intentando resolver.",
+          "shot": "WK02 libreta con proceso genérico",
+          "reason": "mostrar el razonamiento",
+          "sound": "voz + papel discreto"
+        },
+        {
+          "estimado": [14, 24],
+          "text": "Puedes construir una plataforma increíble, automatizar procesos y agregar inteligencia artificial.",
+          "shot": "WK04 demo propia",
+          "reason": "probar qué significa software, sin mostrar clientes",
+          "sound": "voz"
+        },
+        {
+          "estimado": [24, 32],
+          "text": "Pero si no entiendes cómo trabaja la gente que la va a utilizar, probablemente solo estás digitalizando un problema.",
+          "shot": "TH01 vuelve a cámara",
+          "reason": "giro; énfasis en expresión",
+          "sound": "voz"
+        },
+        {
+          "estimado": [32, 43],
+          "text": "Eso ha cambiado mi manera de ver la tecnología. Antes pensaba en qué podía construir. Ahora intento entender primero qué vale la pena resolver.",
+          "shot": "TH01 plano limpio",
+          "reason": "cierre reflexivo",
+          "sound": "voz"
+        }
+      ]
+    },
+    {
+      "id": "proceso",
+      "template": "discovery",
+      "format": "vertical",
+      "pillar": "tecnologia",
+      "duration": 38,
+      "distribution": "Trial",
+      "title": "Antes de automatizar, dibuja el proceso",
+      "hypothesis": "un consejo práctico basado en un ejemplo conduce a guardados.",
+      "cover": "Antes de automatizar",
+      "coverShot": "Foto propia junto a un diagrama",
+      "shoot": "Primeros encargos: TH01, TH02, WK02, WK03, CV02. No presentar el ejemplo como caso real o como ahorro validado.",
+      "scenes": [
+        {
+          "estimado": [0, 5],
+          "text": "Antes de automatizar algo con inteligencia artificial, me haría una pregunta: ¿qué está pasando realmente?",
+          "shot": "TH01 a cámara",
+          "reason": "pregunta directa",
+          "sound": "voz"
+        },
+        {
+          "estimado": [5, 14],
+          "text": "Imagina que una empresa recibe una solicitud, alguien la copia a una hoja y otra persona la vuelve a escribir.",
+          "shot": "WK03 papel con esquema hipotético",
+          "reason": "mostrar duplicación; poner pequeño texto «Ejemplo»",
+          "sound": "voz"
+        },
+        {
+          "estimado": [14, 22],
+          "text": "En vez de agregar IA a las tres tareas, empezaría por dibujar el recorrido.",
+          "shot": "WK02 tres pasos a mano",
+          "reason": "probar el análisis",
+          "sound": "papel bajo"
+        },
+        {
+          "estimado": [22, 30],
+          "text": "¿Quién recibe la información? ¿Quién decide? ¿Dónde se repite el trabajo? Tal vez el cambio más importante no sea una herramienta nueva, sino dejar de capturar lo mismo dos veces.",
+          "shot": "WK03 eliminar flecha repetida",
+          "reason": "contrastar antes/después hipotético",
+          "sound": "voz"
+        },
+        {
+          "estimado": [30, 38],
+          "text": "La tecnología viene después de entender el proceso.",
+          "shot": "TH01",
+          "reason": "cierre",
+          "sound": "voz"
+        }
+      ]
+    },
+    {
+      "id": "largo-plazo",
+      "template": "journey",
+      "format": "horizontal",
+      "pillar": "fitness",
+      "duration": 46,
+      "distribution": "Normal",
+      "title": "El juego a largo plazo",
+      "hypothesis": "conectar disciplina y trabajo con una escena real crea comunidad.",
+      "cover": "El juego a largo plazo",
+      "coverShot": "Retrato original o plano contextual de Alfonso en su entrenamiento",
+      "shoot": "Primeros encargos: TH01 horizontal, FY02, FY03, WK02 horizontal, LV03, CV01. Confirmar que el texto es fiel a su experiencia; si no hay material de gimnasio, usar una acción real equivalente y adaptar guion, no fingirla.",
+      "scenes": [
+        {
+          "estimado": [0, 7],
+          "text": "Hay días en los que tengo ganas de entrenar y días en los que preferiría seguir trabajando.",
+          "shot": "TH01 horizontal a cámara",
+          "reason": "gancho y escena real",
+          "sound": "voz"
+        },
+        {
+          "estimado": [7, 15],
+          "text": "Pero cada vez me interesa menos que todo salga perfecto en un solo día.",
+          "shot": "FY02 preparación",
+          "reason": "mostrar inicio modesto",
+          "sound": "agujetas ambiente"
+        },
+        {
+          "estimado": [15, 22],
+          "text": "Me interesa tener algo que pueda sostener.",
+          "shot": "FY03 serie real sin terceros",
+          "reason": "mostrar constancia",
+          "sound": "ambiente bajo"
+        },
+        {
+          "estimado": [22, 32],
+          "text": "Lo mismo pasa cuando estás construyendo un proyecto: hay momentos en los que avanzas muchísimo, y otros en los que solo puedes resolver una cosa.",
+          "shot": "WK02 plano medio escritorio horizontal",
+          "reason": "contrastar mundos",
+          "sound": "voz"
+        },
+        {
+          "estimado": [32, 40],
+          "text": "Y quizá esa sea la parte que vale la pena aprender.",
+          "shot": "FY04 o LV03 plano amplio acción final",
+          "reason": "respirar",
+          "sound": "voz + ambiente"
+        },
+        {
+          "estimado": [40, 46],
+          "text": "No necesito terminar todo hoy. Necesito encontrar una manera de regresar mañana.",
+          "shot": "sostener acción/plan abierto con voz",
+          "reason": "cierre",
+          "sound": "voz y ambiente"
+        }
+      ]
+    }
+  ]
+}

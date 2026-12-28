@@ -49,7 +49,7 @@ Escribir para hablar: frases de respiración natural, palabras que Alfonso usar�
 - [Benchmark de referencias](benchmark.md): observaciones y límites.
 - [Plantillas narrativas](plantillas.json): catálogo legible por humanos y máquinas, cargado por el taller local.
 - [Guía de portadas y rodaje](produccion.md): criterios visuales, shot list y control.
-- [Primeros tres guiones](primeros-reels.md): borradores y guiones visuales, con tomas pendientes.
+- [Primeros tres guiones](primeros-reels.md): notas de los borradores. Los guiones están en [ejemplos.json](ejemplos.json), que carga el taller.
 - [Integración segura](integracion.md): cómo transformar un brief aprobado al editor.
 
 ## Medición y aprendizaje

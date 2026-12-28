@@ -1,101 +1,90 @@
-"""Taller local de preproducción. Python 3.10+ sin dependencias."""
+"""Taller local de preproducción. Python 3.10+ sin dependencias; ffprobe solo hace falta para aprobar."""
 import argparse
 import json
 import math
-import re
 import secrets
 import sqlite3
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import fichas
+import material
+from fichas import Rechazo
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PILLARS = ["tecnologia", "fitness", "habitos", "wellness", "mejora_personal", "vida"]
+FORMATS = {"vertical", "horizontal"}
+LIMIT = 2000000
+
+
+# ---------- plantillas y ejemplos ----------
+
+def entries(name, key, check):
+    """Lee una lista de un catálogo. Un elemento roto se aparta con su motivo y los demás siguen."""
+    good, bad = [], []
+    try:
+        data = json.loads((HERE / name).read_text(encoding="utf-8-sig"))
+        if data["version"] != 1 or not isinstance(data[key], list):
+            raise ValueError("versión desconocida")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [], [f"{name} no se puede leer ({e})"]
+    for n, x in enumerate(data[key], 1):
+        try:
+            check(x)
+            if x["id"] in {g["id"] for g in good}:
+                raise ValueError("su id está repetido")
+            good.append(x)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            bad.append(f"{name}: no se ofrece «{x.get('id', n) if isinstance(x, dict) else n}», {'falta ' + str(e) if isinstance(e, KeyError) else e}")
+    return good, bad
+
+
+def texts(x, *keys):
+    for k in keys:
+        if not isinstance(x[k], str):
+            raise ValueError(f"{k} no es texto")
+
+
+def template(t):
+    texts(t, "id", "nombre", "promesa", "gancho", "cta", "evitar")
+    low, high = t["duracion_s"]
+    if not 0 < low <= high < math.inf:
+        raise ValueError("la duración no es válida")
+    if not t["formatos"] or set(t["formatos"]) - FORMATS or not t["pilares"] or set(t["pilares"]) - set(PILLARS):
+        raise ValueError("el formato o el pilar no existe")
+    if not isinstance(t["requiere"], list) or not all(isinstance(x, str) for x in t["requiere"]):
+        raise ValueError("requiere no es una lista de textos")
+    end = 0
+    for beat in t["beats"]:
+        texts(beat, "id", "intencion")
+        if beat["desde_pct"] != end or not end < beat["hasta_pct"] <= 100:
+            raise ValueError("los tramos no van seguidos de 0 a 100")
+        end = beat["hasta_pct"]
+    if end != 100:
+        raise ValueError("los tramos no van seguidos de 0 a 100")
 
 
 def catalog():
-    data = json.loads((HERE / "plantillas.json").read_text(encoding="utf8"))
-    items = data["plantillas"]
-    if data["version"] != 1 or len(items) != 5 or {t["id"] for t in items} != {
-        "reflection", "experiment", "discovery", "curator", "journey"
-    }:
-        raise ValueError("Catálogo incompatible")
-    for t in items:
-        if not t["formatos"] or set(t["formatos"]) - {"vertical", "horizontal"}:
-            raise ValueError("Formato incorrecto")
-        end = 0
-        for beat in t["beats"]:
-            if beat["desde_pct"] != end or not end < beat["hasta_pct"] <= 100:
-                raise ValueError("Tramos incorrectos")
-            end = beat["hasta_pct"]
-        if end != 100 or set(t["pilares"]) - set(PILLARS):
-            raise ValueError("Plantilla incompleta")
-    return items
+    return entries("plantillas.json", "plantillas", template)
 
 
-def examples():
-    source = (HERE / "primeros-reels.md").read_text(encoding="utf8")
-    result = []
-    for part in re.split(r"^## \d+ · ", source, flags=re.M)[1:]:
-        lines = part.splitlines()
-        rows = [[v.strip() for v in line.strip("|").split("|")]
-                for line in lines if re.match(r"^\| \d", line)]
-        script = part.split("**Guion propuesto**")[1].split("|")[0].strip().splitlines()
-        if len(script) > len(rows):
-            index = 3 if len(result) == 1 else 4
-            script[index:index+2] = [" ".join(script[index:index+2])]
-        result.append(dict(title=lines[0], hypothesis=lines[2].split(": ", 1)[1],
-                           cover=part.split("«")[1].split("»")[0], rows=rows, script=script,
-                           shots=next(line for line in lines if line.startswith("Primeros encargos"))))
-    return result
+def examples(templates):
+    formats = {t["id"]: t["formatos"] for t in templates}
+
+    def example(e):
+        """Un ejemplo usa las mismas claves que una ficha."""
+        fichas.upgrade({**{k: v for k, v in e.items() if k != "scenes"}, "rev": 0, "version": fichas.VERSION,
+                        "scenes": [{**s, "id": str(n)} for n, s in enumerate(e["scenes"])]})
+        if e["format"] not in formats.get(e["template"], ()):
+            raise ValueError(f"la plantilla {e['template']} no está o no admite ese formato")
+        if e["pillar"] not in PILLARS or not 0 < e["duration"] < math.inf or not e["title"] or not e["scenes"]:
+            raise ValueError("falta el título, el pilar, la duración o las escenas")
+    return entries("ejemplos.json", "ejemplos", example)
 
 
-def sources(root):
-    """Solo proyectos locales con original y tiempos de palabra. Ignorar enlaces."""
-    result = {}
-    if not root.is_dir() or root.is_symlink():
-        return result
-    for p in sorted(root.iterdir()):
-        orig, work = p / "original", p / "trabajo"
-        if any(x.is_symlink() or not x.is_dir() for x in (p, orig, work)):
-            continue
-        for clip in sorted(orig.iterdir()):
-            path = work / (clip.stem + ".palabras.json")
-            if clip.is_symlink() or not clip.is_file() or path.is_symlink() or not path.is_file():
-                continue
-            try:
-                words = json.loads(path.read_text(encoding="utf8"))
-                if words and all(isinstance(w["t"], str) and 0 <= w["i"] < w["f"]
-                                 and math.isfinite(w["f"]) for w in words):
-                    result.setdefault(p.name, {})[clip.name] = words
-            except (KeyError, ValueError, TypeError, OSError):
-                continue
-    return result
-
-
-def save(db, item):
-    key = item["id"]
-    if not re.fullmatch("[a-zA-Z0-9-]{1,80}", key) or item["version"] != 1:
-        raise ValueError("Ficha inválida")
-    with sqlite3.connect(db) as con:
-        con.execute("CREATE TABLE IF NOT EXISTS reels(id TEXT PRIMARY KEY, rev INTEGER, data TEXT)")
-        con.execute("BEGIN IMMEDIATE")
-        old = con.execute("SELECT rev FROM reels WHERE id=?", (key,)).fetchone()
-        if (old[0] if old else 0) != item["rev"]:
-            return None
-        item["rev"] += 1
-        con.execute("INSERT OR REPLACE INTO reels VALUES (?,?,?)",
-                    (key, item["rev"], json.dumps(item, allow_nan=False)))
-    return item["rev"]
-
-
-def projects(db):
-    if not db.exists():
-        return []
-    with sqlite3.connect(db) as con:
-        return [json.loads(row[0]) for row in con.execute("SELECT data FROM reels ORDER BY rowid DESC")]
-
+# ---------- servidor ----------
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -107,6 +96,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src blob:; frame-ancestors 'none'; base-uri 'none'")
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
@@ -115,44 +105,133 @@ class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         return self.headers.get("Host") == self.server.host and self.path.startswith(self.server.prefix)
 
+    def answer(self, work):
+        """Toda falla llega a la pantalla como una frase; ninguna deja la petición sin respuesta."""
+        try:
+            status, value = 200, work()
+        except Rechazo as e:
+            status, value = e.code, e.datos
+        except (sqlite3.Error, OSError) as e:
+            status, value = 503, dict(error=fichas.why(e))
+        except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
+            status, value = 400, dict(error="No entendí la petición. Descarga tu ficha y recarga la página.")
+        try:
+            self.send(status, value)
+        except ConnectionError:
+            pass  # se cerró la página
+
     def do_GET(self):
         if not self.allowed():
-            return self.send(403, "Acceso local")
-        route = self.path[len(self.server.prefix):]
-        if route == "data":
-            return self.send(200, dict(templates=catalog(), examples=examples(), items=projects(self.server.db),
-                                       sources=sources(self.server.root), pillars=PILLARS,
-                                       cover=(ROOT / "scripts/portada.py").is_file()))
-        if route not in ("", "app.js", "estudio.css", "benchmark.md", "produccion.md", "README.md"):
-            return self.send(404, "Ruta desconocida")
+            return self.send(403, dict(error="Acceso local"))
+        route, _, key = self.path[len(self.server.prefix):].partition("/")
+        if route == "data" and not key:
+            return self.answer(self.data)
+        if route == "sources" and not key:
+            return self.answer(lambda: material.sources(self.server.root))
+        if route == "item" and key:
+            return self.answer(lambda: self.item(key))
+        if route == "history" and key:
+            return self.answer(lambda: fichas.history(self.server.db, key))
+        if key or route not in ("", "app.js", "estudio.css", "benchmark.md", "produccion.md", "README.md"):
+            return self.send(404, dict(error="Ruta desconocida"))
         mime = {"": "text/html", "app.js": "text/javascript", "estudio.css": "text/css"}.get(route, "text/plain")
         self.send(200, (HERE / (route or "estudio.html")).read_text(encoding="utf8"), mime)
 
-    def do_POST(self):
-        if not self.allowed() or self.path != self.server.prefix + "save" or self.headers.get("Origin") != "http://" + self.server.host:
-            return self.send(403, "Origen incorrecto")
+    def data(self):
+        db = self.server.db
+        store = fichas.prepare(db)
         try:
-            size = int(self.headers["Content-Length"])
-            if not 0 < size <= 2000000:
-                raise ValueError()
-            rev = save(self.server.db, json.loads(self.rfile.read(size)))
-            self.send(200 if rev else 409, rev)
-        except (KeyError, ValueError, TypeError, sqlite3.Error, OSError):
-            self.send(400, "No se pudo guardar la ficha")
+            items, damaged, approvals, renew = fichas.projects(db)
+        except (sqlite3.DatabaseError, OSError):
+            items, damaged, approvals, renew = [], [], {}, []
+        if store:
+            store.update(blocked=True, copies=fichas.copies(db) if store["kind"] in ("falta", "danada") else [])
+        templates, bad = catalog()
+        drafts, worse = examples(templates)
+        return dict(templates=templates, examples=drafts, problems=bad + worse, items=items, damaged=damaged, approvals=approvals, renew=renew,
+                    store=store or fichas.guard(db), sources=material.sources(self.server.root), pillars=PILLARS, metrics=fichas.METRICS,
+                    windows=fichas.WINDOWS, cover=(ROOT / "scripts/portada.py").is_file())
+
+    def item(self, key):
+        with fichas.base(self.server.db) as con:
+            return dict(zip(("item", "approval"), fichas.get(con, key)))
+
+    def do_POST(self):
+        size = self.headers.get("Content-Length", "")
+        if not self.allowed() or self.headers.get("Origin") != "http://" + self.server.host:
+            return self.send(403, dict(error="Origen incorrecto"))
+        if not size.isdigit() or not 0 < int(size) <= LIMIT:
+            return self.send(413, dict(error="La ficha es demasiado grande para guardarse."))
+        body = self.rfile.read(int(size))
+        self.answer(lambda: self.act(self.path[len(self.server.prefix):], body))
+
+    def act(self, route, body):
+        db, root = self.server.db, self.server.root
+        if route == "import":  # solo abre: la ficha nace cuando el usuario guarda
+            return self.bring(body)
+        d = fichas.loads(body)
+        if route == "review":
+            return self.check(fichas.upgrade(d))
+        if route == "recover":
+            return fichas.recover(db, d["copy"])
+        if store := fichas.prepare(db):
+            raise Rechazo(store["text"], 503)
+        if route == "save":
+            item, approval = fichas.save(db, d)
+            return dict(item=item, approval=approval, store=fichas.guard(db))
+        if route == "approve":
+            return material.approve(db, root, d["id"], d["rev"])
+        if route == "export":
+            return material.export(db, root, d["id"], d["huella"])
+        if route == "revoke":
+            return material.revoke(db, d["id"])
+        if route == "keep":
+            return fichas.keep(db, d["id"], d["n"], d["keep"])
+        raise Rechazo("Ruta desconocida", 404)
+
+    def check(self, item):
+        """Lo que falta para aprobar y, si ya está aprobada, qué toma cambió."""
+        r = material.review(item, self.server.root)
+        try:
+            with fichas.base(self.server.db) as con:
+                done = fichas.get(con, item["id"])[1]
+        except (Rechazo, sqlite3.Error):
+            done = None
+        late = material.glance(done, self.server.root) if done else []
+        return dict({k: r[k] for k in ("errors", "notes", "clips", "lengths")}, late=late)
+
+    def bring(self, body):
+        try:
+            item = fichas.upgrade({**fichas.loads(body.decode("utf-8-sig")), "rev": 0})
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, RecursionError):
+            raise Rechazo("Ese archivo no es una ficha del taller.") from None
+        except ValueError as e:
+            raise Rechazo(f"No pude abrir ese archivo: {e}.") from None
+        try:
+            with fichas.base(self.server.db) as con:
+                row = con.execute("SELECT rev FROM reels WHERE id=?", (item["id"],)).fetchone()
+        except sqlite3.Error:
+            row = None
+        return dict(item=item, rev=row[0] if row else None)
+
+
+def taller(db, root, prefix):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.db, server.root, server.prefix = db, root, prefix
+    server.host = "127.0.0.1:" + str(server.server_port)
+    return server
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--sin-abrir", action="store_true")
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.db = Path.home() / ".reels-studio" / "aop.sqlite"
-    server.db.parent.mkdir(mode=0o700, exist_ok=True)
-    server.root = ROOT / "proyectos"
-    server.host = "127.0.0.1:" + str(server.server_port)
-    server.prefix = "/" + secrets.token_urlsafe(24) + "/"
+    server = taller(Path.home() / ".reels-studio" / "aop.sqlite", ROOT / "proyectos", "/" + secrets.token_urlsafe(24) + "/")
     url = "http://" + server.host + server.prefix
     print(url, flush=True)
     if not args.sin_abrir:
         webbrowser.open(url)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
