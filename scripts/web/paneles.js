@@ -98,7 +98,11 @@ async function revisar() {
   try { const r = await api('revision'); if (yo === pide) { rev = r; emitir('revision'); } } catch { /* se intentará en el siguiente cambio */ }
 }
 let espera;
-on('estado', () => { clearTimeout(espera); if (E.d.plan) espera = setTimeout(revisar, 500); });
+on('estado', () => {
+  clearTimeout(espera);
+  if (E.d.base) espera = setTimeout(revisar, 500);
+  else { pide++; rev = {filas: [], omitido: []}; emitir('revision'); }
+});
 
 function revision(cuerpo) {
   cuerpo.replaceChildren(rev.filas.length ? '' : h('p', {className: 'suave'}, 'Sin avisos.'), ...rev.filas.map(([nivel, tema, msg]) => {

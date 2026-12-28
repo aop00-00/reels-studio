@@ -9,7 +9,7 @@ import {portada} from './portada.js';
 import {comparar} from './comparar.js';
 import {pedir} from './aprobados.js';
 import {texto, tomas} from './texto.js';
-import {deshacer, rehacer, dividir, quitar, hastaElCursor, alternarIman, cambioDeFuera, volverA} from './editar.js';
+import {deshacer, rehacer, dividir, quitar, hastaElCursor, alternarIman, cambioDeFuera, volverA, dejarSinPlan} from './editar.js';
 
 const abrirIzq = pestanas('izquierda', [P.guion, texto, tomas, medios, P.notas]);
 pestanas('derecha', [inspector, portada, P.revision]);
@@ -54,7 +54,7 @@ let conTab = false;  // si se llegó al botón con el teclado, el espacio lo pul
 document.addEventListener('pointerdown', () => { conTab = false; }, true);
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Tab') conTab = true;
-  if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d?.linea && !(ev.ctrlKey || ev.metaKey)) return;  // sin plan, solo deshacer y rehacer
+  if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d || !E.d.linea && (E.d.base || !(ev.ctrlKey || ev.metaKey))) return;  // sin plan, solo deshacer y rehacer
   if (ev.target.type === 'range' && /^(Arrow|Home|End)/.test(ev.key)) return;
   const f = ATAJOS[(ev.ctrlKey || ev.metaKey ? 'Ctrl+' : '') + (ev.key.length === 1 ? ev.key.toLowerCase() : ev.key)];
   if (!f || ev.key === ' ' && conTab && ev.target.closest('button')) return;  // tras un clic, el espacio sigue siendo reproducir
@@ -90,9 +90,11 @@ async function versiones(guardar) {
   const nombre = h('input', {placeholder: 'Ponle nombre a la versión actual', maxLength: 40, style: {flex: 1}});
   dialogo(h('h3', {style: {marginTop: 0}}, 'Versiones del plan'),
     h('form', {style: {display: 'flex', gap: '8px', marginBottom: '10px'}, onsubmit: ev => { ev.preventDefault(); versiones({nombre: nombre.value}); }}, nombre, h('button', {className: 'fuerte'}, 'Guardar')),
-    vs.length ? h('div', {className: 'versiones'}, ...vs.map(v => h('div', {}, h('div', {}, v.nombre ? h('b', {}, v.nombre + ' ') : null, h('span', {className: 'suave'}, `${v.hecho} · ${v.cortes} cortes, ${v.broll} de B-roll, ${v.textos} textos`)),
-      h('button', {onclick: async () => { if (await volverA(v.archivo)) { $('#dialogo').close(); aviso('Listo. La versión que tenías también quedó guardada'); } }}, 'Volver a esta'))))
+    vs.length ? h('div', {className: 'versiones'}, ...vs.map(v => h('div', {}, h('div', {}, v.nombre ? h('b', {}, v.nombre + ' ') : null, h('span', {className: 'suave'}, v.rota ? `${v.hecho} · No se puede abrir. Está en trabajo/versiones/${v.archivo}` : `${v.hecho} · ${v.cortes} cortes, ${v.broll} de B-roll, ${v.textos} textos`)),
+      v.rota ? null : h('button', {onclick: async () => { if (await volverA(v.archivo)) { $('#dialogo').close(); aviso('Listo. La versión que tenías también quedó guardada'); } }}, 'Volver a esta'))))
       : h('p', {className: 'suave'}, 'Todavía no hay. El editor guarda una sola cada pocos minutos y antes de pisar un cambio de Claude.'));
+  if (E.d.linea) $('#dialogo .pie').prepend(h('button', {title: 'Para empezar de nuevo, con las tomas enteras o con lo que aprobaste en el taller',
+    onclick: async () => { if (await dejarSinPlan()) { $('#dialogo').close(); aviso('El proyecto quedó sin plan. El que tenías está en Versiones'); } }}, 'Dejar sin plan'));
 }
 $('#versiones').onclick = () => versiones();
 
@@ -108,6 +110,7 @@ function pintarAvance(c) {
 async function sondear() {
   try {
     const antes = E.ediciones, c = await api('cambio'), propio = E.editando || E.ediciones !== antes;  // el cambio pudo hacerlo esta misma página
+    if (c.proyecto !== E.d.proyecto) return location.reload();  // en esta dirección ya se abrió otro proyecto
     if (cerrado) { cerrado = false; aviso('El editor volvió'); }
     if (render.estado === 'armando' && c.render.estado !== 'armando') {
       render = c.render;
@@ -124,7 +127,7 @@ async function sondear() {
     else if (visto && c.archivos !== visto.archivos && !propio) await cargar();
     else if (visto && c.notas !== visto.notas) { E.d.notas = (await api('nota', {})).notas; emitir('notas'); }
     if (visto && c.aprobados !== visto.aprobados) pedir();
-    visto = c;
+    visto = propio && visto ? {...c, archivos: visto.archivos} : c;  // lo que llegó durante un cambio propio se carga en la siguiente vuelta
   } catch (e) {
     if (!cerrado) { cerrado = true; $('#avance').textContent = ''; aviso(e.message, true); }
   }

@@ -3,7 +3,7 @@ import argparse, os, shutil, subprocess, sys
 from pathlib import Path
 
 from comun import AUTO_EDITOR, FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
-import biblioteca, control, diagnostico, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias, voz  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
+import aprobados, biblioteca, control, diagnostico, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias, voz  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
 
 
 def nuevo(a):
@@ -185,7 +185,8 @@ def lista(_):
         if (p / "original").is_dir():
             pasos = [("transcrito", p / "transcripcion.md"), ("plan", p / "plan.json"),
                      ("final", p / "salida" / f"{p.name}.mp4")]
-            print(f"{p.name}: {len(clips(p))} clip(s); " + ", ".join(f"{n} {'sí' if f.exists() else 'no'}" for n, f in pasos))
+            hechos = [(n, f.exists()) for n, f in pasos] + ([("aprobado en el taller", True)] if aprobados.leer_fichas(p)[0] else [])
+            print(f"{p.name}: {len(clips(p))} clip(s); " + ", ".join(f"{n} {'sí' if x else 'no'}" for n, x in hechos))
 
 
 def main():

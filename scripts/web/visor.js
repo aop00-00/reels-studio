@@ -268,7 +268,7 @@ export async function sonar(trozos, alCambiar) {
 }
 
 export async function tocar(si = !E.tocando) {
-  if (si === E.tocando || !E.d?.linea) return;
+  if (si === E.tocando || si && !E.d?.linea) return;
   if (!si) {
     E.tocando = false;
     callar();
@@ -284,6 +284,7 @@ export async function tocar(si = !E.tocando) {
     $('#avance').textContent = 'Cargando el sonido…';
     await Promise.race([Promise.all(faltan.map(x => x.listo)), new Promise(r => setTimeout(r, 15000))]);
     $('#avance').textContent = '';
+    if (!E.d.linea) return;  // se deshizo hasta quedar sin plan mientras cargaba
   }
   E.tocando = true;
   programar();

@@ -65,11 +65,15 @@ def dentro(base, nombre, donde):
     return f
 
 
+def en_json(datos):
+    return json.dumps(datos, ensure_ascii=False, indent=1).encode()
+
+
 def escribir(f, datos):
     """Guarda completo o no guarda: el editor y Claude pueden estar leyendo el mismo archivo."""
     f = Path(f)
     parcial = f.with_name(f".{f.name}.{os.getpid()}.parcial")
-    parcial.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    parcial.write_bytes(en_json(datos))
     for intento in range(10):
         try:
             return os.replace(parcial, f)

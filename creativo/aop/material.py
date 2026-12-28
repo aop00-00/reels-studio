@@ -330,15 +330,22 @@ def approve(db, root, key, rev, seen=None):
         return done
 
 
-def approved(db, key, huella):
-    with fichas.base(db) as con:
+def approved(db, key, huella, source=None):
+    with fichas.base(db, guest=source is not None) as con:
         item, done = fichas.get(con, key)
     if not done:
         raise Rechazo("No se exportó: el guion guardado ya no está aprobado. Alguien lo cambió o retiró la aprobación en otra ventana.", 409,
                       rev=item["rev"], current=item, approval=None)
     if done["huella"] != huella:
         raise Rechazo("No se exportó: en otra ventana se aprobó una versión distinta de la que ves aquí.", 409, rev=item["rev"], current=item, approval=done)
+    if source is not None and not same(done["source"], source):
+        raise Rechazo("No se exportó: esa ficha es de otro proyecto.", 409)
     return done
+
+
+def same(a, b):
+    """¿Es el mismo proyecto? En Windows, Demo y demo son la misma carpeta."""
+    return os.path.normcase(a) == os.path.normcase(b)
 
 
 def changes(done, now):
@@ -369,7 +376,7 @@ def offers(db, root, source):
     """Lo aprobado de un proyecto, lo más nuevo primero, para verlo en el editor. late: qué cambió desde entonces.
     Para usarlo hay que pasar por export, que lee los videos completos."""
     out = []
-    with fichas.base(db) as con:
+    with fichas.base(db, guest=True) as con:
         if con.execute("PRAGMA user_version").fetchone()[0] != fichas.VERSION:
             return out  # de otra versión del taller: ahí no hay aprobaciones que sirvan aquí
         for key, in con.execute("SELECT id FROM aprobaciones").fetchall():
@@ -377,20 +384,21 @@ def offers(db, root, source):
                 item, done = fichas.get(con, key)
             except Rechazo:
                 continue
-            if done and os.path.normcase(done["source"]) == os.path.normcase(source):  # en Windows, Demo y demo son la misma carpeta
+            if done and same(done["source"], source):
                 out.append(dict(id=key, title=item["title"], duration=item["duration"], scenes=item["scenes"], late=glance(done, root),
                                 **{k: done[k] for k in ("huella", "when", "formato", "cortes")}))
     return sorted(out, key=lambda x: x["when"], reverse=True)
 
 
-def export(db, root, key, huella):
-    """El plan mínimo para el editor: los cortes que se aprobaron, solo si todo sigue igual."""
+def export(db, root, key, huella, source=None):
+    """El plan mínimo para el editor: los cortes que se aprobaron, solo si todo sigue igual.
+    source: el proyecto abierto en el editor, cuando es él quien lo pide."""
     with HEAVY:
-        done = approved(db, key, huella)
+        done = approved(db, key, huella, source)
         late = changes(done, evidence(present(done, root))) or glance(done, root)
         if late:
             raise Rechazo("No se exportó: las tomas cambiaron desde que aprobaste. Revisa y aprueba otra vez.\n" + "\n".join(late), 422)
-        approved(db, key, huella)  # otra ventana pudo retirarla mientras se leían los videos
+        approved(db, key, huella, source)  # otra ventana pudo retirarla mientras se leían los videos
         return dict(formato=done["formato"], cortes=done["cortes"])
 
 

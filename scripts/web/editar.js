@@ -12,15 +12,16 @@ export function encolar(cuerpo, sentido, junta, espera = 'Guardando…') {
   E.editando = (E.editando || 0) + 1;
   marcar(espera);
   return cola = cola.then(async () => {
-    const antes = E.d.plan;
+    const antes = E.d.plan, de = E.d.proyecto, vale = antes || !E.d.error;  // un plan dañado no es «sin plan»: no entra a la pila
     try {
-      const r = await api('editar', {...cuerpo, base: E.d.base});
+      if (typeof cuerpo === 'function' && !(cuerpo = cuerpo())) return marcar('');
+      const r = await api('editar', {...cuerpo, base: E.d.base, proyecto: de});
       if (sentido === 'nuevo') {
         const sigue = junta && fusion?.de === junta && Date.now() - fusion.en < 4000;  // escribir una palabra es un solo paso
-        if (!sigue && (antes || !E.d.error)) atras.push(antes);
+        if (!sigue && vale) atras.push(antes);
         fusion = junta ? {de: junta, en: Date.now()} : null;
         adelante.length = 0;
-      } else { (sentido === 'atras' ? atras : adelante).pop(); (sentido === 'atras' ? adelante : atras).push(antes); fusion = null; }
+      } else { (sentido === 'atras' ? atras : adelante).pop(); if (vale) (sentido === 'atras' ? adelante : atras).push(antes); fusion = null; }
       if (atras.length > 200) atras.shift();
       Object.assign(E.d, {plan: r.plan, linea: r.linea, base: r.base, formato: r.formato, notas: r.notas, error: null});
       if (r.elegido) E.sel = r.elegido.tipo ? r.elegido : null;
@@ -33,6 +34,8 @@ export function encolar(cuerpo, sentido, junta, espera = 'Guardando…') {
     } catch (e) {
       marcar('');
       if (!e.cerrado) await cargar().catch(() => {});  // quita lo que se veía a medias
+      if (E.d.proyecto !== de) return location.reload();  // en esta dirección ya se abrió otro proyecto
+      if (e.conflicto) cambioDeFuera(antes);
       aviso(e.message, true);
       return null;
     } finally { E.editando--; E.ediciones = (E.ediciones || 0) + 1; }
@@ -41,10 +44,12 @@ export function encolar(cuerpo, sentido, junta, espera = 'Guardando…') {
 const marcar = t => { $('#estado').textContent = t; };
 export const hacer = (op, datos, junta) => encolar({op, datos}, 'nuevo', junta);
 export const cambiar = (cambios, junta, sel = E.sel || {tipo: 'reel'}) => hacer('propiedades', {...sel, cambios}, junta);
-const poner = plan => plan ? {plan} : {op: 'sin_plan'};
-export const deshacer = () => atras.length ? encolar(poner(atras.at(-1)), 'atras') : aviso('No hay nada que deshacer');
-export const rehacer = () => adelante.length ? encolar(poner(adelante.at(-1)), 'adelante') : aviso('No hay nada que rehacer');
+// Qué poner se decide cuando le toca su turno: si se pulsa antes de que termine un cambio, lo que se deshace es ese cambio.
+const poner = (pila, nada) => () => pila.length ? pila.at(-1) ? {plan: pila.at(-1)} : {op: 'sin_plan'} : aviso(nada);
+export const deshacer = () => encolar(poner(atras, 'No hay nada que deshacer'), 'atras');
+export const rehacer = () => encolar(poner(adelante, 'No hay nada que rehacer'), 'adelante');
 export const volverA = version => encolar({version}, 'nuevo');
+export const dejarSinPlan = () => encolar({op: 'sin_plan'}, 'nuevo');
 /** Claude cambió el plan: su cambio también se puede deshacer. */
 export function cambioDeFuera(plan) { if (plan) atras.push(plan); adelante.length = 0; fusion = null; marcar(''); }
 

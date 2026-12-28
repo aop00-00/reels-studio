@@ -1,10 +1,10 @@
 """Del taller AOP al editor: lo aprobado abre un proyecto sin plan, se puede revertir y nunca pisa un plan que ya existe."""
-import shutil, sqlite3, tempfile, threading, unittest
+import shutil, sqlite3, subprocess, sys, tempfile, threading, unittest
 from pathlib import Path
 from unittest import mock
 
 from prueba_editor import ConServidor
-import aprobados
+import aprobados, reel
 from comun import RAIZ, escribir, leer
 
 aprobados.taller()  # pone el taller en la ruta
@@ -130,6 +130,66 @@ class Empezar(ConTaller):
         self.assertEqual(leer(self.p / "plan.json")["cortes"], hecho["cortes"])
         self.assertEqual(len(self.pedir("/api/versiones")[1]["versiones"]), 1)
 
+    def test_quitar_el_plan_guarda_lo_ultimo(self):
+        """Lo que se ajustó hace un momento también queda en Versiones, aunque la copia automática sea cada pocos minutos."""
+        self.empezar(self.aprobar(voz(self.ws, 0, 4)))
+        for t in ("Uno", "Dos"):
+            self.editar(op="agregar", datos={"tipo": "texto", "t": 1, "texto": t})
+        ultimo = (self.p / "plan.json").read_bytes()
+        self.assertEqual(self.editar(op="sin_plan")[0].status, 200)
+        self.assertIn(ultimo, [f.read_bytes() for f in (self.p / "trabajo/versiones").glob("*.json")])
+
+    def test_quitar_espera_a_quien_lo_este_leyendo(self):
+        """En Windows, un antivirus o el sondeo pueden tenerlo abierto un instante."""
+        self.empezar(self.aprobar(voz(self.ws, 0, 4)))
+        base, quitar, veces = self.base(), Path.unlink, []
+
+        def ocupado(f, **k):
+            if f.name == "plan.json" and len(veces) < 3:
+                veces.append(1)
+                raise PermissionError(13, "en uso")
+            return quitar(f, **k)
+        with mock.patch.object(Path, "unlink", ocupado):
+            r, d = self.pedir("/api/editar", {"base": base, "op": "sin_plan"})
+        self.assertEqual((r.status, len(veces), (self.p / "plan.json").exists()), (200, 3, False), d)
+
+    def test_sin_espacio_no_deja_nada_a_medias(self):
+        hecho, escribe = self.aprobar(voz(self.ws, 0, 4)), Path.write_bytes
+
+        def lleno(f, datos):
+            escribe(f, datos[:0])
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(Path, "write_bytes", lleno), mock.patch("traceback.print_exc"):
+            self.assertEqual(self.empezar(hecho)[0].status, 500)
+        self.assertFalse((self.p / "plan.json").exists())
+        self.assertEqual(self.pedir("/api/versiones")[1]["versiones"], [])
+        self.assertEqual(list((self.p / "trabajo/versiones").glob("*.json")), [])
+        self.assertEqual(self.empezar(hecho)[0].status, 200)
+
+    def test_claude_escribe_mientras_se_resuelve(self):
+        hecho, suyo, vista = self.aprobar(voz(self.ws, 0, 4)), {"cortes": [{"clip": "toma.mp4", "inicio": 0.2, "fin": 4}]}, self.ed.vista
+
+        def lenta(plan):
+            escribir(self.p / "plan.json", suyo)
+            return vista(plan)
+        with mock.patch.object(self.ed, "vista", lenta):
+            self.assertEqual(self.empezar(hecho)[0].status, 409)
+        self.assertEqual(leer(self.p / "plan.json"), suyo)
+
+    def test_no_cruza_proyectos(self):
+        """Una pestaña vieja puede hablarle al editor de otro proyecto: en uno sin plan, la base vacía es igual en todos."""
+        otro = self.p.with_name(self.p.name + "_b")
+        self.addCleanup(shutil.rmtree, otro, ignore_errors=True)
+        shutil.copytree(self.p, otro)
+        r, d = self.empezar(self.aprobar(voz(self.ws, 0, 4), source=otro.name))
+        self.assertEqual((r.status, "es de otro proyecto" in d["error"]), (400, True), d)
+        hecho = self.aprobar(voz(self.ws, 0, 4), id="f2")
+        r, d = self.empezar(hecho, id="f2", proyecto=otro.name)
+        self.assertEqual((r.status, self.nombre in d["error"]), (409, True), d)
+        self.assertFalse((self.p / "plan.json").exists())
+        self.assertEqual(self.pedir("/api/cambio")[1]["proyecto"], self.nombre)
+        self.assertEqual(self.empezar(hecho, id="f2", proyecto=self.nombre)[0].status, 200)
+
     def test_deshacer_no_quita_un_plan_que_cambio(self):
         self.empezar(self.aprobar(voz(self.ws, 0, 4)))
         vieja, suyo = self.base(), {"cortes": [{"clip": "toma.mp4", "inicio": 0.2, "fin": 4}]}
@@ -211,18 +271,68 @@ class Comparar(ConTaller):
         c = self.compara()
         self.assertEqual([e["estado"] for e in c["escenas"]], ["cambio", "cambio", "fuera", "igual"])
         self.assertEqual(c["escenas"][0]["falta"], "le falta «entrenar solo.»")
-        self.assertEqual(c["escenas"][1]["falta"], "dura 0.4 s de 0.9")
+        self.assertEqual(c["escenas"][1]["falta"], "quedan 0.4 de 0.9 s")
         self.assertEqual((c["mas"], c["orden"], c["formato"]), (["«Llegaba antes» (toma.mp4)"], True, True))
 
+    def queda(self, *cortes, **mas):
+        """Escribe ese plan y devuelve cómo quedó cada escena, lo que hay de más y si cambió el orden."""
+        escribir(self.p / "plan.json", {"cortes": list(cortes), **mas})
+        c = self.compara()
+        return [e["falta"] or e["estado"] for e in c["escenas"]], c["mas"], c["orden"]
+
+    def test_escena_sin_voz_repetida_estirada_o_al_reves(self):
+        a, s, b, d = self.hecho["cortes"]
+        for dice, cs in {"igual": (s,), "se ve más de una vez": (s, s), "se ve en otro orden": ({**s, "inicio": 2.6}, {**s, "fin": 2.6}),
+                         "quedan 0.4 de 0.9 s": ({**s, "fin": 2.6}, {**s, "fin": 2.6})}.items():
+            self.assertEqual(self.queda(a, *cs, b, d), (["igual", dice, "igual", "igual"], [], False), dice)
+        for medio, cambia in ((2.6, True), (2.8, False)):  # el orden lo da donde está la mayor parte
+            self.assertEqual(self.queda(a, {**s, "fin": medio}, b, {**s, "inicio": medio}, d), (["igual", "va partida, con otra parte en medio", "igual", "igual"], [], cambia))
+        # el silencio que sobra junto a una frase, y el que está solo
+        larga = {**d, "fin": d["fin"] + 0.7}
+        self.assertEqual(self.queda(a, s, b, larga)[0][:3], ["igual"] * 3)
+        self.assertRegex(self.queda(a, s, b, larga)[0][3], r"trae 0\.\d s más sin voz")
+        self.assertEqual(self.queda(a, s, b, d, {"clip": "toma.mp4", "inicio": 5.5, "fin": 6}), (["igual"] * 4, ["0.5 s sin voz (toma.mp4)"], False))
+        self.hecho = self.aprobar(voz(self.ws, 0, 4), silencio(5.6, 5.9))
+        a, s = self.hecho["cortes"]
+        for fin, dice in ((5.98, "igual"), (6.4, "dura 0.8 s en vez de 0.3")):
+            self.assertEqual(self.queda(a, {**s, "fin": fin}), (["igual", dice], [], False))
+
+    def test_frase_partida_repetida_o_en_otro_orden(self):
+        a, s, b, d = self.hecho["cortes"]
+        w = self.ws
+        a1, a2 = {**a, "fin": w[1]["f"]}, {**a, "inicio": w[2]["i"]}
+        self.assertEqual(self.queda(a1, a2, s, b, d), (["igual"] * 4, [], False))
+        self.assertEqual(self.queda(a1, b, a2, s, d)[0], ["va partida, con otra parte en medio", "igual", "igual", "igual"])
+        for cs in ((a, a), (a2, a1)):
+            self.assertEqual(self.queda(*cs, s, b, d), (["se oye en otro orden o más de una vez", "igual", "igual", "igual"], [], False))
+        self.assertEqual(self.queda(b, a, s, d), (["igual"] * 4, [], True))
+        otra = {"clip": "toma.mp4", "inicio": w[5]["i"], "fin": w[6]["f"]}
+        self.assertEqual(self.queda(a1, otra, a2, s, b, d)[:2], (["va partida, con otra parte en medio", "igual", "igual", "igual"], ["«Llegaba antes» (toma.mp4)"]))
+
+    def test_el_aire_de_una_frase_no_es_la_escena_de_al_lado(self):
+        """S empieza justo donde acaba A en la toma, pero va al final del Reel. Quitar y recuperar una palabra le deja 0.12 s de aire a A."""
+        w = self.ws
+        self.hecho = self.aprobar(voz(w, 0, 4), voz(w, 11, 15), silencio(2.05, 3.1))
+        a, b, s = self.hecho["cortes"]
+        a = {**a, "fin": 2.16}
+        self.assertEqual(self.queda(a, b, s), (["igual"] * 3, [], False))
+        self.assertEqual(self.queda(a, b), (["igual", "igual", "fuera"], [], False))
+
+    def test_unir_dos_escenas_seguidas(self):
+        self.hecho = self.aprobar(voz(self.ws, 0, 4), silencio(2.05, 3.1), voz(self.ws, 5, 10))
+        a, s, b = self.hecho["cortes"]
+        self.assertEqual(self.queda({**a, "fin": b["fin"]}, pausa_maxima=0), (["igual"] * 3, [], False))
+
     def test_plan_que_no_se_puede_armar(self):
-        for escrito in ({"cortes": []}, {"cortes": "no"}, {}, [1]):
+        for escrito in ({"cortes": []}, {"cortes": "no"}, {}, [1], {"cortes": [{"clip": "toma.mp4", "inicio": 2, "fin": 0.3}]},
+                        {"cortes": [{"clip": "no.mp4", "inicio": 0, "fin": 1}]}):
             escribir(self.p / "plan.json", escrito)
             x, = self.ver()["propuestas"]
             self.assertIsNone(x["compara"])
             self.assertIn("hasta que tu plan se pueda armar", x["error"], escrito)
             self.assertGreater(x["duracion"]["final"], 1)
         (self.p / "plan.json").write_text("{", encoding="utf-8")
-        self.assertEqual(len(self.ver()["propuestas"]), 1)
+        self.assertIn("hasta que tu plan se pueda armar", self.ver()["propuestas"][0]["error"])
 
 
 class SinTaller(ConTaller):
@@ -246,6 +356,39 @@ class SinTaller(ConTaller):
         con.execute("PRAGMA user_version = 1")
         con.close()
         self.assertEqual(self.ver(), {"propuestas": [], "aviso": None})
+
+    def test_no_toca_una_escritura_a_medias(self):
+        """Si la computadora se apagó mientras el taller guardaba, terminarlo le toca al taller, no al editor."""
+        hecho = self.aprobar(voz(self.ws, 0, 4))
+        codigo = ("import os, sqlite3, sys; c = sqlite3.connect(sys.argv[1], isolation_level=None); c.execute('PRAGMA cache_size = 1'); c.execute('BEGIN IMMEDIATE'); "
+                  "c.execute('CREATE TABLE t (x)'); [c.execute('INSERT INTO t VALUES (?)', ('x' * 4000,)) for _ in range(200)]; os._exit(1)")
+        subprocess.run([sys.executable, "-c", codigo, str(self.db)])
+        antes = {f.name: f.read_bytes() for f in self.db.parent.iterdir()}
+        self.assertIn("aop.sqlite-journal", antes)
+        self.assertIn("No pude leer", self.ver()["aviso"])
+        self.assertIn("No pude leer", self.empezar(hecho)[1]["error"])
+        self.assertEqual({f.name: f.read_bytes() for f in self.db.parent.iterdir()}, antes)
+        self.assertIsNone(fichas.prepare(self.db))  # el taller sí la termina
+        self.assertEqual(len(self.ver()["propuestas"]), 1)
+
+    def test_taller_a_medio_instalar(self):
+        with mock.patch.object(aprobados, "taller", side_effect=ModuleNotFoundError("fichas")):
+            self.assertEqual(self.pedir("/api/cambio")[0].status, 200)
+            self.assertIn("No pude leer", self.ver()["aviso"])
+
+    def test_texto_roto_no_esconde_lo_demas(self):
+        self.aprobar(voz(self.ws, 0, 4), title="Medio emoji \ud83d")
+        self.aprobar(voz(self.ws, 5, 10), id="f2", title="Sana")
+        self.assertEqual({x["titulo"] for x in self.ver()["propuestas"]}, {"Medio emoji ?", "Sana"})
+
+    def test_lista_dice_que_hay_algo_aprobado(self):
+        def linea():
+            with mock.patch("builtins.print") as di:
+                reel.lista(None)
+            return next(c.args[0] for c in di.call_args_list if c.args[0].startswith(self.nombre + ":"))
+        self.assertNotIn("aprobado", linea())
+        self.aprobar(voz(self.ws, 0, 4))
+        self.assertTrue(linea().endswith("aprobado en el taller sí"))
 
     def test_solo_lo_de_este_proyecto(self):
         self.aprobar(voz(self.ws, 0, 4))

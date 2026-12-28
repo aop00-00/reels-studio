@@ -170,11 +170,12 @@ def home():
 
 
 @contextmanager
-def base(db, write=False, create=False):
-    """Siempre cierra: en Windows, un archivo abierto no se puede mover. Una base que falta no reaparece vacía."""
+def base(db, write=False, create=False, guest=False):
+    """Siempre cierra: en Windows, un archivo abierto no se puede mover. Una base que falta no reaparece vacía.
+    guest: quien solo mira (el editor) no la toca ni para terminar una escritura que quedó a medias."""
     if not create and not db.is_file():
         raise sqlite3.OperationalError("no existe el archivo")
-    con = sqlite3.connect(db, isolation_level=None, timeout=5)
+    con = sqlite3.connect(db.absolute().as_uri() + "?mode=ro" if guest else db, uri=guest, isolation_level=None, timeout=5)
     con.text_factory = lambda b: b.decode("utf-8", "surrogateescape")  # un byte dañado en una ficha no impide leer ni copiar las demás
     try:
         con.execute("BEGIN IMMEDIATE" if write else "BEGIN")

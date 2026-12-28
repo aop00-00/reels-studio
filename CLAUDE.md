@@ -22,6 +22,7 @@ Son sus reglas aprobadas. Lo que corrija se anota en `marca/estilo-notas.md` y s
 ## Flujo
 1. `./reel nuevo <proyecto> <video> [video...]` (si están en Drive, `--descargar` con permiso).
 2. `./reel transcribir <proyecto>` y leer `transcripcion.md`. Mirar cuadros de cada toma: `.venv/Scripts/python.exe .claude/skills/ffmpeg-skill/scripts/look.py proyectos/<proyecto>/original/<toma>.mp4 --at 1 -o proyectos/<proyecto>/trabajo/cuadro.png --overwrite`.
+   Si `./reel lista` dice «aprobado en el taller sí» y no hay plan, no escribir `plan.json`: abrir el editor para que el usuario pulse «Empezar con lo aprobado», y seguir desde ese plan.
 3. Buscar imágenes: B-roll en la biblioteca y, si se habla de alguien, fotos (abajo).
 4. Mostrar el guion visual en el chat y **esperar el visto bueno**.
 5. Escribir `plan.json` y validarlo con `./reel armar <proyecto> --simular`.
@@ -40,7 +41,7 @@ Otros: `./reel control <proyecto>`, `./reel repetidas <proyecto>` (frases dichas
 - **Texto y Tomas:** en Texto quita palabras leyendo (lo quitado queda tachado y se recupera) y corrige cómo se escriben; en Tomas ve lo que dijo más de una vez, escucha cada versión y arma el Reel eligiendo frases en orden.
 - **Medios:** además de `recursos/`, busca en la biblioteca y fotos con licencia libre, y las pone arrastrando. Al confirmar «¿es esta persona?», la foto queda verificada: ese es su visto bueno. Lo de la biblioteca queda como toma propia.
 - **Portada y comparar:** en Portada elige el cuadro y el título, y ve cómo queda en su perfil. En «Ver borrador» compara dos lado a lado: se guardan los tres anteriores en `trabajo/borradores/`.
-- **Lo aprobado en el taller AOP** (`creativo/aop/`): si el proyecto no tiene plan, el editor ofrece «Empezar con lo aprobado» y crea `plan.json` con esos cortes, tras comprobar que las tomas son las mismas. No escribir antes un `plan.json`: con uno, el botón «Aprobado» solo compara. Lo hace `scripts/aprobados.py`, que solo lee las fichas del usuario.
+- **Lo aprobado en el taller AOP** (`creativo/aop/`): si el proyecto no tiene plan, el editor ofrece «Empezar con lo aprobado» y crea `plan.json` con esos cortes, tras comprobar que las tomas son las mismas. Con un plan, el botón «Aprobado» solo compara; «Dejar sin plan», en Versiones, permite empezar de nuevo. Lo hace `scripts/aprobados.py`, que solo lee las fichas del usuario.
 - La vista previa es fiel en tiempos, encuadre y letras; el sonido y el color `sobrio` son aproximados. Lo exacto está en el borrador, que también se arma desde ahí.
 - `trabajo/editor/` guarda copias ligeras y se puede borrar.
 
