@@ -1,0 +1,329 @@
+{
+  "version": 1,
+  "estado": "propuesta_editorial",
+  "unidad_temporal": "porcentaje de duración objetivo, orientativo; no tiempos de plan.json",
+  "reglas": [
+    "Primera toma a cámara hasta cerrar el gancho",
+    "Voz del autor sobre B-roll",
+    "Todos los datos y acciones deben ser confirmados",
+    "No usar como plan de montaje; requiere transcripción y material real"
+  ],
+  "plantillas": [
+    {
+      "id": "reflection",
+      "nombre": "The Reflection",
+      "formatos": [
+        "vertical",
+        "horizontal"
+      ],
+      "pilares": [
+        "mejora_personal",
+        "habitos",
+        "fitness",
+        "tecnologia"
+      ],
+      "duracion_s": [
+        28,
+        45
+      ],
+      "promesa": "Una perspectiva propia que cambia cómo veo una situación.",
+      "gancho": "Antes pensaba [idea]. Ahora me pregunto [contradicción].",
+      "requiere": [
+        "Una experiencia confirmada por Alfonso",
+        "Un ejemplo visible"
+      ],
+      "cta": "Pregunta genuina opcional.",
+      "evitar": "Metas ficticias, frases de gurú, moraleja genérica.",
+      "beats": [
+        {
+          "id": "gancho",
+          "desde_pct": 0,
+          "hasta_pct": 12,
+          "intencion": "Presentar contraste a cámara",
+          "visual": "camara"
+        },
+        {
+          "id": "contexto",
+          "desde_pct": 12,
+          "hasta_pct": 34,
+          "intencion": "Situación concreta",
+          "visual": "camara"
+        },
+        {
+          "id": "ejemplo",
+          "desde_pct": 34,
+          "hasta_pct": 72,
+          "intencion": "Mostrar una acción o evidencia",
+          "visual": "broll"
+        },
+        {
+          "id": "giro",
+          "desde_pct": 72,
+          "hasta_pct": 88,
+          "intencion": "Nueva lectura de esa situación",
+          "visual": "camara"
+        },
+        {
+          "id": "cierre",
+          "desde_pct": 88,
+          "hasta_pct": 100,
+          "intencion": "Una idea memorable, sin moraleja universal",
+          "visual": "camara"
+        }
+      ]
+    },
+    {
+      "id": "experiment",
+      "nombre": "The Experiment",
+      "formatos": [
+        "vertical",
+        "horizontal"
+      ],
+      "pilares": [
+        "tecnologia",
+        "habitos",
+        "vida"
+      ],
+      "duracion_s": [
+        35,
+        55
+      ],
+      "promesa": "Ver cómo se prueba una idea y qué se aprende.",
+      "gancho": "¿Y si [hipótesis concreta]? Quiero comprobarlo.",
+      "requiere": [
+        "Prueba real o pregunta explícitamente pendiente",
+        "Capturas autorizadas",
+        "Resultado real o límite pendiente"
+      ],
+      "cta": "Invitar a proponer otra prueba.",
+      "evitar": "Prometer efectos, ahorro o precisión sin validar.",
+      "beats": [
+        {
+          "id": "gancho",
+          "desde_pct": 0,
+          "hasta_pct": 10,
+          "intencion": "Pregunta a cámara",
+          "visual": "camara"
+        },
+        {
+          "id": "metodo",
+          "desde_pct": 10,
+          "hasta_pct": 28,
+          "intencion": "Qué se intenta y con qué",
+          "visual": "broll"
+        },
+        {
+          "id": "prueba",
+          "desde_pct": 28,
+          "hasta_pct": 65,
+          "intencion": "Proceso y dificultad real",
+          "visual": "broll"
+        },
+        {
+          "id": "resultado",
+          "desde_pct": 65,
+          "hasta_pct": 88,
+          "intencion": "Evidencia del resultado o límite",
+          "visual": "broll"
+        },
+        {
+          "id": "aprendizaje",
+          "desde_pct": 88,
+          "hasta_pct": 100,
+          "intencion": "Qué cambia después",
+          "visual": "camara"
+        }
+      ]
+    },
+    {
+      "id": "discovery",
+      "nombre": "The Discovery",
+      "formatos": [
+        "vertical"
+      ],
+      "pilares": [
+        "tecnologia",
+        "mejora_personal",
+        "habitos"
+      ],
+      "duracion_s": [
+        25,
+        42
+      ],
+      "promesa": "Entender una idea compleja mediante un ejemplo simple.",
+      "gancho": "Hay algo que no estamos considerando cuando [situación].",
+      "requiere": [
+        "Definición correcta",
+        "Ejemplo concreto",
+        "Fuente si afirma hechos externos"
+      ],
+      "cta": "Guardar solo si es un recurso reutilizable.",
+      "evitar": "Top de herramientas genérico o noticia sin criterio.",
+      "beats": [
+        {
+          "id": "gancho",
+          "desde_pct": 0,
+          "hasta_pct": 12,
+          "intencion": "Pregunta o sorpresa a cámara",
+          "visual": "camara"
+        },
+        {
+          "id": "concepto",
+          "desde_pct": 12,
+          "hasta_pct": 32,
+          "intencion": "Explicar sin jerga",
+          "visual": "camara"
+        },
+        {
+          "id": "ejemplo",
+          "desde_pct": 32,
+          "hasta_pct": 70,
+          "intencion": "Contraste o evidencia propia",
+          "visual": "broll"
+        },
+        {
+          "id": "aplicacion",
+          "desde_pct": 70,
+          "hasta_pct": 90,
+          "intencion": "Cómo aplicarlo en contexto",
+          "visual": "camara"
+        },
+        {
+          "id": "cierre",
+          "desde_pct": 90,
+          "hasta_pct": 100,
+          "intencion": "Una idea útil",
+          "visual": "camara"
+        }
+      ]
+    },
+    {
+      "id": "curator",
+      "nombre": "The Curator",
+      "formatos": [
+        "vertical"
+      ],
+      "pilares": [
+        "tecnologia",
+        "habitos",
+        "wellness",
+        "mejora_personal"
+      ],
+      "duracion_s": [
+        25,
+        40
+      ],
+      "promesa": "Dos o tres recursos seleccionados con razones.",
+      "gancho": "Si estás intentando [objetivo], estas son [2–3] referencias que vale la pena explorar.",
+      "requiere": [
+        "Recurso realmente consultado",
+        "Autor y enlace correctos",
+        "Permisos para cualquier reproducción"
+      ],
+      "cta": "Ofrecer enlaces en descripción si están verificados.",
+      "evitar": "Afirmar que se leyó algo sin confirmación; citas extensas.",
+      "beats": [
+        {
+          "id": "gancho",
+          "desde_pct": 0,
+          "hasta_pct": 12,
+          "intencion": "Problema a cámara",
+          "visual": "camara"
+        },
+        {
+          "id": "recurso_1",
+          "desde_pct": 12,
+          "hasta_pct": 36,
+          "intencion": "Qué aporta el primero",
+          "visual": "broll"
+        },
+        {
+          "id": "recurso_2",
+          "desde_pct": 36,
+          "hasta_pct": 60,
+          "intencion": "Qué aporta el segundo",
+          "visual": "broll"
+        },
+        {
+          "id": "recurso_3_o_sintesis",
+          "desde_pct": 60,
+          "hasta_pct": 85,
+          "intencion": "Tercero opcional o contraste entre dos",
+          "visual": "broll"
+        },
+        {
+          "id": "cierre",
+          "desde_pct": 85,
+          "hasta_pct": 100,
+          "intencion": "Cuál usar y por qué",
+          "visual": "camara"
+        }
+      ]
+    },
+    {
+      "id": "journey",
+      "nombre": "The Journey",
+      "formatos": [
+        "horizontal",
+        "vertical"
+      ],
+      "pilares": [
+        "vida",
+        "fitness",
+        "mejora_personal",
+        "wellness",
+        "tecnologia"
+      ],
+      "duracion_s": [
+        30,
+        55
+      ],
+      "promesa": "Una escena real del proceso de construir una vida y trabajo propios.",
+      "gancho": "Hoy estoy intentando [acción/objetivo real], y hay algo que me cuesta [tensión].",
+      "requiere": [
+        "Acciones reales de un día o proceso",
+        "Planos abiertos y detalles coherentes",
+        "Sonido ambiental propio"
+      ],
+      "cta": "Continuidad de la historia si procede; no obligatoria.",
+      "evitar": "Montaje aspiracional vacío, recrear eventos, estética antes que historia.",
+      "beats": [
+        {
+          "id": "gancho",
+          "desde_pct": 0,
+          "hasta_pct": 12,
+          "intencion": "Premisa a cámara",
+          "visual": "camara"
+        },
+        {
+          "id": "situacion",
+          "desde_pct": 12,
+          "hasta_pct": 32,
+          "intencion": "Ubicar lugar y acción",
+          "visual": "broll"
+        },
+        {
+          "id": "esfuerzo",
+          "desde_pct": 32,
+          "hasta_pct": 70,
+          "intencion": "Secuencia real: acción, dificultad, decisión",
+          "visual": "broll"
+        },
+        {
+          "id": "pausa",
+          "desde_pct": 70,
+          "hasta_pct": 85,
+          "intencion": "Plano que deja pesar el giro",
+          "visual": "broll"
+        },
+        {
+          "id": "cierre",
+          "desde_pct": 85,
+          "hasta_pct": 100,
+          "intencion": "Reflexión personal en voz o cámara",
+          "visual": "voz_o_camara"
+        }
+      ]
+    }
+  ]
+}
