@@ -9,6 +9,7 @@ AGENTE = "reels-studio/1.0"
 WIKIDATA, COMMONS = "https://www.wikidata.org/w/api.php", "https://commons.wikimedia.org/w/api.php"
 OPENVERSE = "https://api.openverse.org/v1/images/"
 LADO_MAX, BYTES_MAX = 3840, 60 * 2**20
+COPIAS = (960, 1280, 1920, LADO_MAX)  # anchos estándar de Commons: suele negar los originales a los programas (HTTP 429)
 ESCALA_MAX = 1.6  # ampliar más que esto para llenar el cuadro se nota borroso
 POR_HOJA = 20
 NO_SON_ITEM = {"Q4167410", "Q202444", "Q101352", "Q12308941", "Q11879590", "Q3409032", "Q4167836", "Q13406463"}
@@ -481,6 +482,15 @@ def anotar(p, archivo, **dato):
     escribir(p / "recursos" / "creditos.json", cr)
 
 
+def copia(ancho, alto):
+    """Qué copia de Commons bajar y si basta. Si no basta, se intenta el original y la copia queda de reserva."""
+    ideal = 1.3 * max(1920, 1920 * ancho / alto)  # llena el cuadro vertical y el horizontal con 30 % de margen
+    if x := next((x for x in COPIAS if ideal <= x < ancho), None):
+        return x, True
+    x = max((x for x in COPIAS if x < ancho), default=None)
+    return x, bool(x) and x >= 0.85 * ancho  # casi del tamaño del original
+
+
 def elegir(a):
     p = existente(a.nombre)
     archivo = p / "trabajo" / "fotos" / "candidatos.json"
@@ -507,21 +517,26 @@ def elegir(a):
         try:
             url = c["url"]
             if c["origen"] == "commons":
-                # versión de tamaño suficiente para llenar el cuadro con 30 % de margen, sin bajar originales enormes
-                ideal = 1.3 * max(1920, 1920 * c["ancho"] / c["alto"])  # alcanza para vertical y horizontal
-                ancho = next((x for x in (1920, LADO_MAX) if ideal <= x < c["ancho"]), None)
+                ancho, basta = copia(c["ancho"], c["alto"])
                 hoy = paginas(pageids=c["clave"].split(":")[1], iiurlwidth=ancho or 500)
                 if not hoy:
                     raise Servicio("ya no está en Commons")
                 x = de_commons(hoy[0], "")
                 if not x["lic"] or x["duda"]:
                     raise Servicio("su licencia cambió o está en disputa")
-                url = x["mini"] if ancho else x["url"]
+                url = x["mini"] if basta else x["url"]
                 hoy = {"autor": x["autor"], **dict(zip(("licencia", "licencia_url", "tipo_licencia"), x["lic"]))}
                 if cambios := [f"{k}: {c[k] or 'sin dato'} -> {hoy[k] or 'sin dato'}" for k in ("autor", "licencia") if hoy[k] != c[k]]:
                     print(f"{n}. AVISO: Commons cambió desde la búsqueda ({'; '.join(cambios)}). Se guarda lo actual")
                 c = {**c, **hoy}
-            f, medida = guardar(bajar(url), c["titulo"], p / "recursos")
+            try:
+                datos = bajar(url)
+            except Servicio:
+                if c["origen"] != "commons" or basta or not ancho:
+                    raise
+                datos = bajar(x["mini"])
+                print(f"{n}. Commons no entregó el original: se usa su copia de {ancho} px de ancho")
+            f, medida = guardar(datos, c["titulo"], p / "recursos")
         except (Servicio, ValueError) as e:
             print(f"{n}. NO se guardó: {e}")
             mal += 1

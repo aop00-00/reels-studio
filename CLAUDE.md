@@ -111,6 +111,7 @@ Tipografías (gratuitas, en `marca/fuentes/` con su licencia): `documental` (Sou
 ## Notas técnicas
 - Usa la GPU solo si NVENC abre de verdad; si no, libx264. FFmpeg 9 exige driver NVIDIA 610 o superior.
 - `transcribir` pega cada palabra al sonido real (`scripts/voz.py`): sin eso, la primera palabra tras una pausa larga podía quedar cortada.
+- Wikimedia niega los originales a los programas (HTTP 429): `fotos` baja sus copias estándar, de hasta 3840 px de ancho.
 - El audio se decodifica con FFmpeg porque PyAV 19 rompe `faster-whisper` 1.2.1. Los cuadros de la biblioteca también, porque amon-hen 0.1.21 lee mal los videos con rotación.
 - Duración: el control avisa a partir de 3 minutos, lo que Instagram recomienda a gente nueva (se puede subir hasta 20).
 - En la revisión técnica, `subtitles none` es normal: van quemados en la imagen. `dropouts` señala silencio digital: escuchar esos segundos.

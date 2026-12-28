@@ -1,5 +1,7 @@
 import tempfile, unittest, zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from base import Caso
 import fotos
@@ -28,6 +30,33 @@ class Fotos(unittest.TestCase):
         self.assertEqual(fotos.licencia("Public domain")[0], "Dominio público")
         for mala in ("CC BY-NC 2.0", "CC BY-ND 4.0", "GFDL", ""):
             self.assertIsNone(fotos.licencia(mala))
+
+    def test_copia_de_commons(self):
+        """Commons niega los originales a los programas: siempre que se pueda se pide un ancho estándar."""
+        for medida, espera in (((6000, 4000), (3840, True)), ((2048, 3072), (1920, True)), ((2933, 2083), (1920, False)),
+                               ((1536, 2048), (1280, False)), ((1000, 1500), (960, True)), ((800, 1200), (None, False))):
+            self.assertEqual(fotos.copia(*medida), espera, medida)
+
+    def test_si_niegan_el_original_se_guarda_la_copia(self):
+        c = {"numero": 1, "clave": "commons:9", "titulo": "Foto", "ancho": 1536, "alto": 2048, "url": "original", "origen": "commons",
+             "via": ["P18"], "autor": "Ana", "licencia": "CC0", "licencia_url": "", "tipo_licencia": "libre", "fuente_url": "ficha"}
+        reg = {"candidatos": [c], "busquedas": [{"persona": "Ana", "consulta": "", "numeros": [1, 1]}]}
+        hoy = {**c, "lic": ("CC0", "", "libre"), "duda": False, "mini": "copia"}
+        pedidas = []
+
+        def bajar(url, intentos=4):
+            pedidas.append(url)
+            if url == "original":
+                raise fotos.Servicio("límite de uso alcanzado")
+            return b"foto"
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "trabajo/fotos").mkdir(parents=True)
+            (Path(d) / "trabajo/fotos/candidatos.json").write_text("{}")
+            with mock.patch.multiple(fotos, existente=lambda n: Path(d), leer=lambda f: reg if f.name == "candidatos.json" else {}, bajar=bajar,
+                                     formatos=lambda p, f: ["vertical"], paginas=lambda **k: [1], de_commons=lambda g, v: hoy, anotar=mock.Mock(),
+                                     guardar=lambda datos, t, r: (r / "foto.jpg", (1280, 1707))), mock.patch("builtins.print"):
+                fotos.elegir(SimpleNamespace(nombre="x", formato=None, numeros=[1], verificada=False))
+        self.assertEqual(pedidas, ["original", "copia"])
 
 
 class Proyecto(Caso):
