@@ -185,8 +185,11 @@ def lista(_):
         if (p / "original").is_dir():
             pasos = [("transcrito", p / "transcripcion.md"), ("plan", p / "plan.json"),
                      ("final", p / "salida" / f"{p.name}.mp4")]
-            hechos = [(n, f.exists()) for n, f in pasos] + ([("aprobado en el taller", True)] if aprobados.leer_fichas(p)[0] else [])
-            print(f"{p.name}: {len(clips(p))} clip(s); " + ", ".join(f"{n} {'sí' if x else 'no'}" for n, x in hechos))
+            hechos = [f"{n} {'sí' if f.exists() else 'no'}" for n, f in pasos]
+            fichas, aviso = aprobados.leer_fichas(p)
+            if fichas or aviso:
+                hechos.append("aprobado en el taller " + ("no se pudo leer" if aviso else "en pausa" if all(x["late"] for x in fichas) else "sí"))
+            print(f"{p.name}: {len(clips(p))} clip(s); " + ", ".join(hechos))
 
 
 def main():

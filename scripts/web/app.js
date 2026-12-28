@@ -54,7 +54,7 @@ let conTab = false;  // si se llegó al botón con el teclado, el espacio lo pul
 document.addEventListener('pointerdown', () => { conTab = false; }, true);
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Tab') conTab = true;
-  if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d || !E.d.linea && (E.d.base || !(ev.ctrlKey || ev.metaKey))) return;  // sin plan, solo deshacer y rehacer
+  if ($('#dialogo').open || ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select') || ev.altKey || !E.d || !E.d.linea && (E.d.base || !(ev.ctrlKey || ev.metaKey))) return;  // sin plan, solo deshacer y rehacer
   if (ev.target.type === 'range' && /^(Arrow|Home|End)/.test(ev.key)) return;
   const f = ATAJOS[(ev.ctrlKey || ev.metaKey ? 'Ctrl+' : '') + (ev.key.length === 1 ? ev.key.toLowerCase() : ev.key)];
   if (!f || ev.key === ' ' && conTab && ev.target.closest('button')) return;  // tras un clic, el espacio sigue siendo reproducir
@@ -93,8 +93,11 @@ async function versiones(guardar) {
     vs.length ? h('div', {className: 'versiones'}, ...vs.map(v => h('div', {}, h('div', {}, v.nombre ? h('b', {}, v.nombre + ' ') : null, h('span', {className: 'suave'}, v.rota ? `${v.hecho} · No se puede abrir. Está en trabajo/versiones/${v.archivo}` : `${v.hecho} · ${v.cortes} cortes, ${v.broll} de B-roll, ${v.textos} textos`)),
       v.rota ? null : h('button', {onclick: async () => { if (await volverA(v.archivo)) { $('#dialogo').close(); aviso('Listo. La versión que tenías también quedó guardada'); } }}, 'Volver a esta'))))
       : h('p', {className: 'suave'}, 'Todavía no hay. El editor guarda una sola cada pocos minutos y antes de pisar un cambio de Claude.'));
-  if (E.d.linea) $('#dialogo .pie').prepend(h('button', {title: 'Para empezar de nuevo, con las tomas enteras o con lo que aprobaste en el taller',
-    onclick: async () => { if (await dejarSinPlan()) { $('#dialogo').close(); aviso('El proyecto quedó sin plan. El que tenías está en Versiones'); } }}, 'Dejar sin plan'));
+  if (E.d.base) $('#dialogo .pie').prepend(h('button', {title: 'Para empezar de nuevo, con las tomas enteras o con lo que aprobaste en el taller',
+    onclick: async ev => {
+      ev.target.disabled = true;
+      if (await dejarSinPlan()) { $('#dialogo').close(); aviso('El proyecto quedó sin plan. El que tenías está en Versiones'); } else ev.target.disabled = false;
+    }}, 'Dejar sin plan'));
 }
 $('#versiones').onclick = () => versiones();
 
@@ -123,7 +126,7 @@ async function sondear() {
     if ([...E.copias].some(f => !faltan.has(f))) emitir('copias');
     E.copias = faltan;
     for (const [f, e] of Object.entries(c.errores)) if (!E['error ' + f]) { E['error ' + f] = true; aviso(e, true); }
-    if (visto && c.base !== E.d.base && !propio) { const plan = E.d.plan; await cargar(); cambioDeFuera(plan); emitir('seleccion'); aviso('El plan cambió fuera del editor: ya ves la versión nueva'); }
+    if (visto && c.base !== E.d.base && !propio) { const plan = E.d.plan; await cargar(); cambioDeFuera(plan); aviso('El plan cambió fuera del editor: ya ves la versión nueva'); }
     else if (visto && c.archivos !== visto.archivos && !propio) await cargar();
     else if (visto && c.notas !== visto.notas) { E.d.notas = (await api('nota', {})).notas; emitir('notas'); }
     if (visto && c.aprobados !== visto.aprobados) pedir();

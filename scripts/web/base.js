@@ -54,7 +54,10 @@ export function ir(t, seguir = false) {
 }
 
 export async function cargar() {
-  E.d = await api('estado');
+  const d = await api('estado');
+  // En esta dirección ya se abrió otro proyecto: la página se recarga y nada de lo pendiente llega a tocarlo.
+  if (E.d && d.proyecto !== E.d.proyecto) { location.reload(); return new Promise(() => {}); }
+  E.d = d;
   if (!datosDe(E.sel)) E.sel = null;
   emitir('estado');
 }

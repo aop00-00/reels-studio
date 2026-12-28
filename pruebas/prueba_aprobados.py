@@ -271,7 +271,7 @@ class Comparar(ConTaller):
         c = self.compara()
         self.assertEqual([e["estado"] for e in c["escenas"]], ["cambio", "cambio", "fuera", "igual"])
         self.assertEqual(c["escenas"][0]["falta"], "le falta «entrenar solo.»")
-        self.assertEqual(c["escenas"][1]["falta"], "quedan 0.4 de 0.9 s")
+        self.assertEqual(c["escenas"][1]["falta"], "le faltan 0.5 s")
         self.assertEqual((c["mas"], c["orden"], c["formato"]), (["«Llegaba antes» (toma.mp4)"], True, True))
 
     def queda(self, *cortes, **mas):
@@ -283,7 +283,7 @@ class Comparar(ConTaller):
     def test_escena_sin_voz_repetida_estirada_o_al_reves(self):
         a, s, b, d = self.hecho["cortes"]
         for dice, cs in {"igual": (s,), "se ve más de una vez": (s, s), "se ve en otro orden": ({**s, "inicio": 2.6}, {**s, "fin": 2.6}),
-                         "quedan 0.4 de 0.9 s": ({**s, "fin": 2.6}, {**s, "fin": 2.6})}.items():
+                         "le faltan 0.5 s": ({**s, "fin": 2.6}, {**s, "fin": 2.6})}.items():
             self.assertEqual(self.queda(a, *cs, b, d), (["igual", dice, "igual", "igual"], [], False), dice)
         for medio, cambia in ((2.6, True), (2.8, False)):  # el orden lo da donde está la mayor parte
             self.assertEqual(self.queda(a, {**s, "fin": medio}, b, {**s, "inicio": medio}, d), (["igual", "va partida, con otra parte en medio", "igual", "igual"], [], cambia))
@@ -294,7 +294,7 @@ class Comparar(ConTaller):
         self.assertEqual(self.queda(a, s, b, d, {"clip": "toma.mp4", "inicio": 5.5, "fin": 6}), (["igual"] * 4, ["0.5 s sin voz (toma.mp4)"], False))
         self.hecho = self.aprobar(voz(self.ws, 0, 4), silencio(5.6, 5.9))
         a, s = self.hecho["cortes"]
-        for fin, dice in ((5.98, "igual"), (6.4, "dura 0.8 s en vez de 0.3")):
+        for fin, dice in ((5.98, "igual"), (6.4, "dura 0.5 s más")):
             self.assertEqual(self.queda(a, {**s, "fin": fin}), (["igual", dice], [], False))
 
     def test_frase_partida_repetida_o_en_otro_orden(self):
@@ -321,7 +321,47 @@ class Comparar(ConTaller):
     def test_unir_dos_escenas_seguidas(self):
         self.hecho = self.aprobar(voz(self.ws, 0, 4), silencio(2.05, 3.1), voz(self.ws, 5, 10))
         a, s, b = self.hecho["cortes"]
-        self.assertEqual(self.queda({**a, "fin": b["fin"]}, pausa_maxima=0), (["igual"] * 3, [], False))
+        juntas = {**a, "fin": b["fin"]}
+        self.assertEqual(self.queda(juntas, pausa_maxima=0), (["igual"] * 3, [], False))
+        self.assertEqual(self.queda(juntas), (["igual", "fuera", "igual"], [], False))  # el montaje quitó esa pausa: la escena ya no se ve
+        self.assertEqual(self.queda({**a, "fin": 2.4}, {**b, "inicio": 2.4}, pausa_maxima=0), (["igual"] * 3, [], False))
+
+    def test_se_compara_lo_que_se_ve(self):
+        """Los segundos escritos en el plan no son los del Reel: el montaje deja aire y quita pausas."""
+        w = self.ws
+        self.hecho = self.aprobar(voz(w, 0, 4), voz(w, 11, 15), silencio(2.05, 3.1))
+        a, b, s = self.hecho["cortes"]
+        self.assertEqual(self.queda({**a, "fin": 2.25}, b, s), (["igual"] * 3, [], False))  # el aire ya llegaba hasta ahí
+        con_aire = self.queda(a, b, s, aire=1)[0]
+        self.assertRegex(con_aire[1], r"trae \d\.\d s más sin voz")
+        self.assertEqual(con_aire[2], "se ve más de una vez")
+        # una pausa de fondo que lo aprobado acorta y el plan conserva
+        self.hecho = self.aprobar(voz(w, 0, 4), silencio(3.0, 5.98, note="se oye de fondo"))
+        a, s = self.hecho["cortes"]
+        self.assertEqual(self.queda(a, s), (["igual"] * 2, [], False))
+        quitada = sum(t["quitada"]["duracion"] for t in aprobados.montar(self.p, {"cortes": [a, s]}) if t["quitada"])
+        if quitada:
+            self.assertEqual(self.queda(a, {**s, "pausa_maxima": 0})[0], ["igual", f"dura {quitada:.1f} s más"])
+
+    def test_escena_tan_corta_como_el_aire(self):
+        """Entre dos frases casi pegadas, la escena se ve completa aunque los cortes se partan en otro punto."""
+        f, w = self.p / "trabajo/toma.palabras.json", leer(self.p / "trabajo/toma.palabras.json")
+        self.addCleanup(f.write_bytes, f.read_bytes())
+        w[5]["i"] = 2.45
+        escribir(f, w)
+        self.hecho = self.aprobar(voz(w, 0, 4), silencio(2.05, 2.44), voz(w, 5, 10))
+        a, s, b = self.hecho["cortes"]
+        for cs in ((a, s, b), ({**a, "fin": b["fin"]},), ({**a, "fin": 2.25}, {**b, "inicio": 2.25})):
+            self.assertEqual(self.queda(*cs), (["igual"] * 3, [], False), cs)
+
+    def test_una_toma_ajena_en_medio(self):
+        a, s, b, d = self.hecho["cortes"]
+        w, ajena = self.ws, {"clip": "toma.mp4", "inicio": 5.5, "fin": 6}
+        partes = {**a, "fin": w[1]["f"]}, {**a, "inicio": w[2]["i"]}
+        self.assertEqual(self.queda(partes[0], ajena, partes[1], s, b, d), (["va partida, con otra parte en medio", "igual", "igual", "igual"], ["0.5 s sin voz (toma.mp4)"], False))
+        self.assertEqual(self.queda(a, {**s, "fin": 2.6}, ajena, {**s, "inicio": 2.6}, b, d)[0], ["igual", "va partida, con otra parte en medio", "igual", "igual"])
+        media = {"clip": "toma.mp4", "inicio": (w[5]["i"] + w[5]["f"]) / 2 + 0.01, "fin": w[5]["f"]}
+        self.assertRegex(self.queda(a, s, b, d, media)[1][0], r"^0\.\d s con una palabra cortada \(toma\.mp4\)$")
 
     def test_plan_que_no_se_puede_armar(self):
         for escrito in ({"cortes": []}, {"cortes": "no"}, {}, [1], {"cortes": [{"clip": "toma.mp4", "inicio": 2, "fin": 0.3}]},
@@ -381,6 +421,10 @@ class SinTaller(ConTaller):
         self.aprobar(voz(self.ws, 5, 10), id="f2", title="Sana")
         self.assertEqual({x["titulo"] for x in self.ver()["propuestas"]}, {"Medio emoji ?", "Sana"})
 
+    def test_editar_sin_plan_lo_dice_claro(self):
+        r, d = self.editar(op="quitar", datos={"tipo": "corte", "n": 0})
+        self.assertEqual((r.status, d["error"]), (400, "el proyecto quedó sin plan: no hay nada que cambiar"))
+
     def test_lista_dice_que_hay_algo_aprobado(self):
         def linea():
             with mock.patch("builtins.print") as di:
@@ -389,6 +433,13 @@ class SinTaller(ConTaller):
         self.assertNotIn("aprobado", linea())
         self.aprobar(voz(self.ws, 0, 4))
         self.assertTrue(linea().endswith("aprobado en el taller sí"))
+        f, sana = self.p / "trabajo/toma.palabras.json", self.db.read_bytes()
+        self.addCleanup(f.write_bytes, f.read_bytes())
+        escribir(f, self.ws[:-1])
+        self.assertTrue(linea().endswith("aprobado en el taller en pausa"))
+        self.db.write_bytes(b"no es una base" * 400)
+        self.assertTrue(linea().endswith("aprobado en el taller no se pudo leer"))
+        self.db.write_bytes(sana)
 
     def test_solo_lo_de_este_proyecto(self):
         self.aprobar(voz(self.ws, 0, 4))

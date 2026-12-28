@@ -9,8 +9,8 @@ from comun import FPS, RAIZ, fallo, leer
 
 TALLER = RAIZ / "creativo/aop"
 CORTO = 0.1  # segundos que pueden faltar o sobrar en una escena sin voz para seguir siendo la misma
-ROCE = 0.15  # un corte con voz lleva hasta 0.12 s de aire (edicion._limites): eso no es mostrar la escena de al lado
-HOLGURA = 0.3  # silencio de más que no se nota en un corte con voz
+HOLGURA = 0.3  # silencio de más que no se nota en una frase
+SALTO = 2 / FPS  # dos cuadros: ni un salto ni un sobrante así se notan
 
 
 def taller():
@@ -73,19 +73,32 @@ def frase(ws, ks):
     return "".join(("" if not n else " " if k == ks[n - 1] + 1 else " … ") + ws[k]["t"].strip() for n, k in enumerate(ks))
 
 
-def restar(a, z, tapan):
-    """Lo que queda de a-z al quitarle esos rangos."""
+def quitar(rangos, tapan):
+    """Lo que queda de esos rangos al quitarles los otros."""
     out = []
-    for i, f in sorted(tapan):
-        if f > a and i < z:
-            if i > a:
-                out.append((a, i))
-            a = max(a, f)
-    return out + [(a, z)] if a < z else out
+    for a, z in rangos:
+        for i, f in sorted(tapan):
+            if f > a and i < z:
+                if i > a:
+                    out.append((a, i))
+                a = max(a, f)
+        if a < z:
+            out.append((a, z))
+    return out
+
+
+def cruzar(rangos, otros):
+    """Lo que tienen en común."""
+    return [(max(a, i), min(z, f)) for a, z in rangos for i, f in otros if min(z, f) > max(a, i)]
+
+
+def largo(rangos):
+    return sum(z - a for a, z in rangos)
 
 
 def comparar(p, plan, x, suyos, hechos):
-    """Qué queda en el plan de lo aprobado. Se reconoce por la toma y lo que se oye o se ve, nunca por el número de corte.
+    """Qué queda en el plan de lo aprobado. Se mira lo que de verdad se ve y se oye en el Reel, no los segundos escritos en el plan:
+    el montaje deja aire, quita pausas y no repite el aire entre cortes seguidos.
 
     suyos y hechos: los tramos ya montados del plan y de lo aprobado."""
     es, cs = x["scenes"], x["cortes"]
@@ -93,66 +106,114 @@ def comparar(p, plan, x, suyos, hechos):
     dichas = [set(edicion.dentro_de(p, c)) for c in cs]
     voz = {(c["clip"], k): n for n, c in enumerate(cs) if es[n]["kind"] == "voz" for k in dichas[n]}
     otras = {(c["clip"], k) for n, c in enumerate(cs) for k in dichas[n]}  # también lo que se oye en una escena sin voz
+    rango = lambda t: (t["i"], t["i"] + t["cuadros"] / FPS)
+    visto = [[rango(t) for t in hechos if t["corte"] == s] for s in range(len(cs))]
+    propio = [cruzar(visto[s], [(a["inicio"], a["fin"])]) for s, a in enumerate(cs)]  # sin el aire, que cae en lo de al lado
+    listos = {}
+
+    def natural(clip, ks):
+        """Lo que el montaje enseña para que se oigan esas palabras, aunque nadie pida nada más."""
+        out, ks = [], sorted(ks)
+        while ks:
+            n = next((n for n in range(1, len(ks)) if ks[n] != ks[n - 1] + 1), len(ks))
+            grupo, ks = (clip, ks[0], ks[n - 1]), ks[n:]
+            if grupo not in listos:
+                a, z = ws[clip][grupo[1]]["i"], ws[clip][grupo[2]]["f"]
+                listos[grupo] = [rango(t) for t in montaje.tramos({"cortes": [{"clip": clip, "inicio": a, "fin": max(z + 0.001, a + 2 / FPS)}]}, p)]
+            out += listos[grupo]
+        return out
+
+    planos = []  # los cortes que siguen de corrido en la toma son una sola imagen
+    for t in suyos:
+        u = planos[-1] if planos else None
+        if not (u and u["clip"] == t["clip"] and (t["corte"] in u["cortes"] or abs(u["ve"][-1][1] - t["i"]) <= SALTO)):
+            planos.append(u := {"n": len(planos), "clip": t["clip"], "ve": [], "cortes": {}, "sin": {}})
+        u["ve"].append(rango(t))
+        u["cortes"].setdefault(t["corte"], []).append(rango(t))
+    for u in planos:
+        u["oye"] = {n: edicion.dentro_de(p, plan["cortes"][n]) for n in u["cortes"]}
+        u["ks"] = [k for ks in u["oye"].values() for k in ks]
+
+    # qué planos enseñan cada escena sin voz: no cuenta el aire que lleva la frase de al lado
+    for s, a in enumerate(cs):
+        if es[s]["kind"] == "voz":
+            continue
+        suyo = [(u, v) for u in planos if u["clip"] == a["clip"] and (v := cruzar(u["ve"], propio[s]))]
+        for u, v in suyo:
+            minimo = min(CORTO, largo(propio[s]) / 2, largo(u["ve"]) / 2)
+            solo = any(largo(cruzar(ve, propio[s])) > minimo for n, ve in u["cortes"].items() if not set(u["oye"][n]) - dichas[s])
+            if solo or largo(quitar(v, natural(a["clip"], set(u["ks"]) - dichas[s]))) > minimo:
+                u["sin"][s] = v
+        if not any(s in u["sin"] for u in planos):  # o está entera entre dos frases, aunque sea tan corta como su aire
+            ajeno = [r for o, b in enumerate(cs) if o != s and b["clip"] == a["clip"] for r in visto[o]]
+            for u, v in suyo:
+                if largo(propio[s]) - largo(v) <= CORTO < largo(quitar(v, ajeno)):
+                    u["sin"][s] = v
+        # el aire de la frase que va justo antes o justo después también enseña un pedazo
+        ya = {u["n"]: v for u, v in suyo if s in u["sin"]}
+        for u, v in suyo:
+            if u["n"] not in ya and {u["n"] - 1, u["n"] + 1} & set(ya) and not any(cruzar(v, o) for o in ya.values()):
+                u["sin"][s] = v
+
     trozos = [[] for _ in cs]  # lo que hay de cada escena, en el orden del Reel: números de palabra, o (desde, hasta) si va sin voz
     sobra = [0.0] * len(cs)  # segundos sin voz que no se aprobaron, junto a cada escena
     pasa, mas = [], []  # pasa: [escena o None, cuánto], en orden y juntando lo seguido
-    for n, c in enumerate(plan["cortes"]):
-        clip, ks, aqui = c["clip"], edicion.dentro_de(p, c), []
-        for k in ks:
+    for u in planos:
+        clip, aqui = u["clip"], [(i, s, z - i) for s, v in u["sin"].items() for i, z in v]
+        for k in u["ks"]:
             if (clip, k) in voz:
                 trozos[voz[clip, k]].append(k)
             if (clip, k) in voz or (clip, k) not in otras:
                 aqui.append((ws[clip][k]["i"], voz.get((clip, k)), 1))
-        for s, a in enumerate(cs):
-            i, f = max(a["inicio"], c["inicio"]), min(a["fin"], c["fin"])
-            roce = ROCE if set(ks) - dichas[s] else min(CORTO, (a["fin"] - a["inicio"]) / 2, (c["fin"] - c["inicio"]) / 2)
-            if es[s]["kind"] != "voz" and a["clip"] == clip and f - i > roce:
-                trozos[s].append((i, f))
-                aqui.append((i, s, f - i))
-        aqui.sort(key=lambda y: y[0])
-        for _, s, cuanto in aqui:
+        for s, v in u["sin"].items():
+            trozos[s] += v
+        nuevas = [k for k in u["ks"] if (clip, k) not in otras]
+        if nuevas:
+            mas.append(f"«{frase(ws[clip], nuevas)}» ({clip})")
+        dentro, voces = {s for _, s, _ in aqui if s is not None}, natural(clip, u["ks"])
+        libres = []
+        for a, z in quitar(u["ve"], voces + [r for s in dentro for r in visto[s]]):
+            lejos, _, s = min(((max(0, min(max(i - z, a - f) for i, f in visto[s])), es[s]["kind"] != "voz", s) for s in dentro), default=(1, 0, 0))
+            if lejos <= SALTO < z - a:
+                sobra[s] += z - a
+            elif z - a > SALTO:
+                libres.append((a, z))
+        if largo(libres) > (HOLGURA if voces else CORTO + 1 / FPS):
+            media = largo(cruzar(libres, [(w["i"], w["f"]) for w in ws[clip]])) > SALTO
+            mas.append(f"{largo(libres):.1f} s {'con una palabra cortada' if media else 'sin voz'} ({clip})")
+            aqui.append((libres[0][0], None, largo(libres)))
+        for _, s, cuanto in sorted(aqui, key=lambda y: y[0]):
             if pasa and pasa[-1][0] == s:
                 pasa[-1][1] += cuanto
             else:
                 pasa.append([s, cuanto])
-        nuevas = [k for k in ks if (clip, k) not in otras]
-        if nuevas:
-            mas.append(f"«{frase(ws[clip], nuevas)}» ({clip})")
-        tapan = [(t["i"], t["i"] + t["cuadros"] / FPS) for t in hechos if t["clip"] == clip] + [(ws[clip][k]["i"] - HOLGURA, ws[clip][k]["f"] + HOLGURA * 2) for k in nuevas]
-        libres = [(a, z) for t in suyos if t["corte"] == n for a, z in restar(t["i"], t["i"] + t["cuadros"] / FPS, tapan) if z - a > (HOLGURA if ks else CORTO + 1 / FPS)]
-        dentro = {s for _, s, _ in aqui if s is not None}
-        for a, z in libres:
-            if dentro:
-                sobra[min(dentro, key=lambda s: max(cs[s]["inicio"] - z, a - cs[s]["fin"]))] += z - a
-            else:
-                mas.append(f"{z - a:.1f} s sin voz ({clip})")
-    escenas = [estado(s, a, dichas[n], ws[a["clip"]], trozos[n], sobra[n], sum(q[0] == n for q in pasa)) for n, (s, a) in enumerate(zip(es, cs))]
+    escenas = [estado(s["kind"] == "voz", propio[n], dichas[n], ws[cs[n]["clip"]], trozos[n], sobra[n], sum(q[0] == n for q in pasa)) for n, s in enumerate(es)]
     donde = [max(range(len(pasa)), key=lambda q: pasa[q][1] if pasa[q][0] == n else -1) for n in range(len(cs)) if trozos[n]]
     return {"escenas": escenas, "mas": mas, "orden": donde != sorted(donde), "formato": plan.get("formato", "vertical") != x["formato"]}
 
 
-def estado(s, a, dichas, ws, trozos, sobra, veces):
+def estado(habla, propio, dichas, ws, trozos, sobra, veces):
     """Cómo quedó una escena: igual, cambio (y en qué) o fuera."""
-    dura, falta = a["fin"] - a["inicio"], ""
+    falta = ""
     if not trozos:
         return {"estado": "fuera", "falta": ""}
-    if s["kind"] == "voz":
+    if habla:
         if quitadas := dichas - set(trozos):
             falta = f"le falta «{frase(ws, quitadas)}»"
         elif trozos != sorted(dichas):
             falta = "se oye en otro orden o más de una vez"
-        elif sobra:
+        elif sobra > HOLGURA:
             falta = f"trae {sobra:.1f} s más sin voz"
     else:
-        hueco = sum(z - i for i, z in restar(a["inicio"], a["fin"], trozos))
+        hueco = largo(quitar(propio, trozos))
         if hueco > CORTO:
-            falta = f"quedan {dura - hueco:.1f} de {dura:.1f} s"
-        elif sum(z - i for i, z in trozos) - dura > CORTO:
+            falta = f"le faltan {hueco:.1f} s"
+        elif largo(trozos) - largo(propio) + hueco > CORTO:
             falta = "se ve más de una vez"
         elif trozos != sorted(trozos):
             falta = "se ve en otro orden"
-        elif sobra:
-            falta = f"dura {dura + sobra:.1f} s en vez de {dura:.1f}"
+        elif sobra > CORTO + 1 / FPS:
+            falta = f"dura {sobra:.1f} s más"
     if not falta and veces > 1:
         falta = "va partida, con otra parte en medio"
     return {"estado": "cambio" if falta else "igual", "falta": falta}

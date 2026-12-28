@@ -22,7 +22,7 @@ Son sus reglas aprobadas. Lo que corrija se anota en `marca/estilo-notas.md` y s
 ## Flujo
 1. `./reel nuevo <proyecto> <video> [video...]` (si están en Drive, `--descargar` con permiso).
 2. `./reel transcribir <proyecto>` y leer `transcripcion.md`. Mirar cuadros de cada toma: `.venv/Scripts/python.exe .claude/skills/ffmpeg-skill/scripts/look.py proyectos/<proyecto>/original/<toma>.mp4 --at 1 -o proyectos/<proyecto>/trabajo/cuadro.png --overwrite`.
-   Si `./reel lista` dice «aprobado en el taller sí» y no hay plan, no escribir `plan.json`: abrir el editor para que el usuario pulse «Empezar con lo aprobado», y seguir desde ese plan.
+   Si `./reel lista` dice «aprobado en el taller sí» y no hay plan, no escribir `plan.json`: abrir el editor para que el usuario pulse «Empezar con lo aprobado», y seguir desde ese plan. Si dice «en pausa» o «no se pudo leer», avisar al usuario antes de escribir uno: el editor o el taller explican por qué.
 3. Buscar imágenes: B-roll en la biblioteca y, si se habla de alguien, fotos (abajo).
 4. Mostrar el guion visual en el chat y **esperar el visto bueno**.
 5. Escribir `plan.json` y validarlo con `./reel armar <proyecto> --simular`.

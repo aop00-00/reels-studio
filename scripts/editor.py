@@ -184,6 +184,8 @@ class Editor:
                 nuevo = edicion.empezar(self.p, **d.get("datos", {})) if not self.plan_f.is_file() else fallo("este proyecto ya tiene plan")
             elif "plan" in d:
                 nuevo = d["plan"]
+            elif not self.plan_f.is_file():  # se pulsó antes de que terminara de quitarse
+                fallo("el proyecto quedó sin plan: no hay nada que cambiar")
             else:
                 nuevo, dice, elegido = edicion.aplicar(self.p, leer(self.plan_f), op, d["datos"])
             linea = self.vista(nuevo)

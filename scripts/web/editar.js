@@ -12,10 +12,10 @@ export function encolar(cuerpo, sentido, junta, espera = 'Guardando…') {
   E.editando = (E.editando || 0) + 1;
   marcar(espera);
   return cola = cola.then(async () => {
-    const antes = E.d.plan, de = E.d.proyecto, vale = antes || !E.d.error;  // un plan dañado no es «sin plan»: no entra a la pila
+    const antes = E.d.plan, vale = antes || !E.d.error;  // un plan dañado no es «sin plan»: no entra a la pila
     try {
       if (typeof cuerpo === 'function' && !(cuerpo = cuerpo())) return marcar('');
-      const r = await api('editar', {...cuerpo, base: E.d.base, proyecto: de});
+      const r = await api('editar', {...cuerpo, base: E.d.base, proyecto: E.d.proyecto});
       if (sentido === 'nuevo') {
         const sigue = junta && fusion?.de === junta && Date.now() - fusion.en < 4000;  // escribir una palabra es un solo paso
         if (!sigue && vale) atras.push(antes);
@@ -34,7 +34,6 @@ export function encolar(cuerpo, sentido, junta, espera = 'Guardando…') {
     } catch (e) {
       marcar('');
       if (!e.cerrado) await cargar().catch(() => {});  // quita lo que se veía a medias
-      if (E.d.proyecto !== de) return location.reload();  // en esta dirección ya se abrió otro proyecto
       if (e.conflicto) cambioDeFuera(antes);
       aviso(e.message, true);
       return null;
@@ -51,7 +50,13 @@ export const rehacer = () => encolar(poner(adelante, 'No hay nada que rehacer'),
 export const volverA = version => encolar({version}, 'nuevo');
 export const dejarSinPlan = () => encolar({op: 'sin_plan'}, 'nuevo');
 /** Claude cambió el plan: su cambio también se puede deshacer. */
-export function cambioDeFuera(plan) { if (plan) atras.push(plan); adelante.length = 0; fusion = null; marcar(''); }
+export function cambioDeFuera(plan) {
+  if (plan && atras.at(-1) !== plan) atras.push(plan);  // el choque y el sondeo pueden avisar de lo mismo
+  adelante.length = 0;
+  fusion = null;
+  marcar('');
+  emitir('seleccion');  // enciende y apaga deshacer y rehacer
+}
 
 /** Muestra un cambio sin guardarlo todavía: mientras se mueve un control. */
 export function vivo(f) { f(E.d.linea); E.d.linea.huella += '·'; repintarLetras(); pintar(); }

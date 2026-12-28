@@ -24,13 +24,23 @@ class Pagina(ConTaller):
         self.g = nav.new_page(viewport={"width": 1366, "height": 650})
         self.g.set_default_timeout(8000)
         self.g.on("pageerror", lambda e: self.fallas.append(str(e)))
-        self.hecho = self.aprobar(voz(self.ws, 0, 4), silencio(2.2, 3.1), voz(self.ws, 5, 10), voz(self.ws, 11, 15), voz(self.ws, 16, 20))
+        self.escenas = voz(self.ws, 0, 4), silencio(2.2, 3.1), voz(self.ws, 5, 10), voz(self.ws, 11, 15), voz(self.ws, 16, 20)
+        self.hecho = self.aprobar(*self.escenas)
 
     def tearDown(self):
         self.assertEqual(self.fallas, [])
 
     def abrir(self):
         self.g.goto(f"http://127.0.0.1:{self.servidor.server_port}/entrar?k=llave")
+
+    def sellos(self, quiere):
+        """Espera a que la comparación diga eso de cada escena."""
+        for _ in range(80):
+            hay = ",".join(self.g.locator("#dialogo .sello").all_inner_texts())
+            if hay == quiere:
+                return
+            self.g.wait_for_timeout(100)
+        self.assertEqual(hay, quiere)
 
     def empezar_ahi(self):
         self.g.click(".aprobado >> text=Empezar con lo aprobado")
@@ -92,14 +102,17 @@ class Pagina(ConTaller):
 
     def test_deshacer_tras_un_choque_vuelve_a_lo_que_se_veia(self):
         g = self.g
+        escribir(self.plan_f, {"cortes": self.hecho["cortes"]})
         self.abrir()
-        self.empezar_ahi()
+        g.wait_for_selector(".pieza.camara")
         g.route("**/api/cambio", lambda r: r.abort())  # aún no se entera del cambio de Claude
         escribir(self.plan_f, {"cortes": self.hecho["cortes"][:2]})
         g.locator(".pieza.camara").nth(4).click()
         g.keyboard.press("Delete")
         g.wait_for_function("document.querySelectorAll('.pieza.camara').length === 2")
-        g.keyboard.press("Control+z")
+        g.wait_for_selector("#deshacer:enabled")
+        self.assertTrue(g.is_disabled("#rehacer"))
+        g.click("#deshacer")
         g.wait_for_function("document.querySelectorAll('.pieza.camara').length === 5")
         self.assertEqual(leer(self.plan_f)["cortes"], self.hecho["cortes"])
 
@@ -146,6 +159,84 @@ class Pagina(ConTaller):
         with g.expect_navigation(timeout=6000):
             with mock.patch.object(self.ed, "nombre", self.nombre + "_b"):
                 g.wait_for_event("framenavigated", timeout=6000)
+
+    def test_otro_proyecto_con_cambios_pendientes(self):
+        g = self.g
+        self.abrir()
+        self.empezar_ahi()
+        g.locator(".pieza.camara").nth(1).click()
+        g.keyboard.press("Delete")
+        g.wait_for_function("document.querySelectorAll('.pieza.camara').length === 4")
+        g.route("**/api/cambio", lambda r: r.abort())  # el sondeo aún no se entera
+        del_otro = {"cortes": self.hecho["cortes"][:2]}
+        escribir(self.plan_f, del_otro)
+        with mock.patch.object(self.ed, "nombre", self.nombre + "_b"):
+            with g.expect_navigation(timeout=6000):
+                g.evaluate("for (let n = 0; n < 3; n++) document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'z', ctrlKey: true, bubbles: true}))")
+            g.wait_for_function("document.querySelectorAll('.pieza.camara').length === 2")
+            self.assertEqual(leer(self.plan_f), del_otro)
+
+    def test_dos_clics_en_dejar_sin_plan(self):
+        g = self.g
+        self.abrir()
+        self.empezar_ahi()
+        g.click("#versiones")
+        g.dblclick("#dialogo >> text=Dejar sin plan")
+        g.wait_for_selector(".aprobado")
+        g.wait_for_timeout(300)
+        g.click("#deshacer")
+        g.wait_for_selector(".tarjeta")
+        self.assertEqual(leer(self.plan_f)["cortes"], self.hecho["cortes"])
+
+    def test_un_plan_que_no_se_arma_se_puede_dejar(self):
+        g, malo = self.g, {"cortes": [{"clip": "no.mp4", "inicio": 0, "fin": 1}]}
+        escribir(self.plan_f, malo)
+        self.abrir()
+        g.click("#aprobado")
+        g.wait_for_selector("#dialogo >> text=Dejar sin plan")
+        g.keyboard.press("Escape")
+        g.click("#versiones")
+        g.click("#dialogo button >> text=Dejar sin plan")
+        self.empezar_ahi()
+        self.assertIn(malo, [leer(f) for f in (self.p / "trabajo/versiones").glob("*.json")])
+
+    def test_la_comparacion_abierta_se_mantiene_al_dia(self):
+        g, cs = self.g, self.hecho["cortes"]
+        self.aprobar(voz(self.ws, 16, 20), id="f2", title="La otra")
+        escribir(self.plan_f, {"cortes": cs})
+        self.abrir()
+        g.locator(".pieza.camara").nth(1).click()
+        g.click("#aprobado")
+        g.click("#dialogo .varias >> text=La otra")
+        self.sellos("Igual")
+        self.assertEqual(g.evaluate("document.activeElement.tagName"), "H3")  # el teclado sigue dentro de la ventana
+        for tecla in ("Delete", "c", " "):  # detrás de la ventana no se edita nada, aunque se haya cambiado de ficha
+            g.keyboard.press(tecla)
+        g.click("#dialogo .varias >> text=Entreno solo")
+        self.sellos("Igual,Igual,Igual,Igual,Igual")
+        g.wait_for_timeout(300)
+        self.assertEqual(leer(self.plan_f)["cortes"], cs)
+        escribir(self.plan_f, {"cortes": cs[:2]})  # Claude
+        self.sellos("Igual,Igual,No está,No está,No está")
+        g.keyboard.press("Escape")
+        self.assertEqual(g.locator("#dialogo[open]").count(), 0)
+
+    def test_cambio_y_enseguida_comparar(self):
+        """Si el taller guarda algo mientras se pide la comparación, vale la última respuesta y no la anterior."""
+        g = self.g
+        self.abrir()
+        self.empezar_ahi()
+        g.click("#aprobado")
+        self.sellos("Igual,Igual,Igual,Igual,Igual")
+        g.keyboard.press("Escape")
+        g.locator(".pieza.camara").nth(1).click()
+        g.keyboard.press("Delete")
+        g.wait_for_function("document.querySelectorAll('.pieza.camara').length === 4")
+        g.route("**/api/aprobados", lambda r: (g.wait_for_timeout(2500), r.continue_()))
+        self.aprobar(*self.escenas)
+        g.click("#aprobado")
+        g.wait_for_selector("#dialogo .sello", timeout=15000)
+        self.assertIn("No está", g.locator("#dialogo .sello").all_inner_texts())
 
     def test_un_error_no_deja_el_boton_apagado(self):
         g = self.g
