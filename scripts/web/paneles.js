@@ -36,7 +36,7 @@ function planos() {
 function guion(cuerpo) {
   const L = E.d.linea;
   if (!L) return cuerpo.replaceChildren(h('p', {className: 'suave'}, E.d.error || 'Este proyecto aún no tiene plan. Claude puede proponerte uno, o puedes empezar con las tomas enteras y recortar.'),
-    E.d.plan || E.d.error ? '' : h('button', {className: 'fuerte', disabled: !E.d.tomas.length, onclick: () => emitir('empezar')}, 'Empezar con las tomas enteras'));
+    E.d.plan || E.d.error || !E.d.tomas.length ? '' : h('div', {className: 'pie-panel'}, ...['vertical', 'horizontal'].map(f => h('button', {onclick: () => emitir('empezar', f)}, `Empezar ${f}`))));
   cuerpo.classList.toggle('ancha', L.ancho > L.alto);
   cuerpo.replaceChildren(h('p', {className: 'suave'}, `${L.duracion.toFixed(1)} s · ${L.segmentos.length} planos · ${L.broll.length} de B-roll` + (L.faltantes.length ? ` · faltan ${L.faltantes.length}` : '')),
     ...planos().map(s => {

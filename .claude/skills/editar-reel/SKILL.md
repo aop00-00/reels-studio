@@ -43,7 +43,7 @@ Lee toda la transcripción y mira las tomas. Escribe para ti, en una línea cada
 Quita lo que no sirva a ninguna de las cuatro. Si no encuentras tensión o giro, dilo y propón otro orden o una pregunta para regrabar. No escribas frases que el usuario no dijo.
 
 ## 2. Elegir el gancho
-Compara todas las tomas del gancho, no te quedes con la primera. Gana la que:
+Compara todas las tomas del gancho, no te quedes con la primera. `./reel repetidas <proyecto>` junta las frases que dijo más de una vez. Gana la que:
 1. empieza en la primera palabra, sin saludo ni respiración larga;
 2. plantea algo concreto (persona, hecho, contradicción) que después sí se cumple;
 3. se dice con intención: mirada a cámara, voz viva, sin leer;

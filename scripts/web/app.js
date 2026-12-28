@@ -4,9 +4,10 @@ import {tocar} from './visor.js';
 import {escala, todo, V} from './linea.js';
 import {P, pestanas} from './paneles.js';
 import {inspector, medios} from './inspector.js';
+import {texto, tomas} from './texto.js';
 import {deshacer, rehacer, dividir, quitar, hastaElCursor, alternarIman, cambioDeFuera, volverA} from './editar.js';
 
-const abrirIzq = pestanas('izquierda', [P.guion, medios, P.notas]);
+const abrirIzq = pestanas('izquierda', [P.guion, texto, tomas, medios, P.notas]);
 pestanas('derecha', [inspector, P.revision]);
 
 on('estado', () => {
@@ -40,7 +41,7 @@ export const ATAJOS = {
 };
 function ayuda() {
   const filas = [['Espacio', 'reproducir o parar'], ['← →', 'un cuadro; con Mayús, un segundo'], ['J  L', 'dos segundos atrás o adelante'], ['C', 'partir en el cursor'], ['Q  W', 'recortar el inicio o el final hasta el cursor'],
-    ['Supr', 'quitar lo elegido'], ['Ctrl+Z', 'deshacer; con Mayús, rehacer'], ['S', 'imán'], ['N', 'nota para Claude'], ['+  −  0', 'acercar, alejar, ver todo'],
+    ['Supr', 'quitar lo elegido'], ['Ctrl+Z', 'deshacer; con Mayús, rehacer'], ['S', 'imán'], ['N', 'nota para Claude'], ['Supr en Texto', 'quitar las palabras elegidas; un clic en lo tachado las recupera'], ['+  −  0', 'acercar, alejar, ver todo'],
     ['Alt y arrastrar un B-roll', 'elegir otro trozo del mismo clip'], ['Arrastrar la imagen', 'encuadrar; la rueda acerca']];
   dialogo(h('h3', {style: {marginTop: 0}}, 'Atajos'), h('dl', {}, ...filas.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])));
 }

@@ -109,11 +109,21 @@ def poner_fin(d, v, real, z, a=None):
 
 # ---------- lo que está encima sigue a la voz ----------
 
-def reanclar(antes, plan, mensajes):
-    """Acomoda en 'plan', con los cortes ya cambiados, cada elemento sobre la misma voz que tenía en 'antes'."""
+def reanclar(antes, plan, mensajes, crece=0.4, equivale=None):
+    """Acomoda en 'plan', con los cortes ya cambiados, cada elemento sobre la misma voz que tenía en 'antes'.
+
+    crece: cuánta voz nueva puede aparecer en medio de un elemento sin partirlo; más que eso es que el resto se fue a otra parte.
+    equivale: (clip, a, z, clip, a, z) si un trozo de toma se cambió por otro que dice lo mismo."""
     guardar = {(m, s) for n, s in antes.guardar for m, c in enumerate(plan["cortes"])
                if c["clip"] == antes.plan["cortes"][n]["clip"] and c["inicio"] <= s <= c["fin"]}
     v = Vista(antes.p, plan, guardar)
+
+    def donde(t, cerca):
+        clip, s = antes.toma(t)
+        if equivale and clip == equivale[0] and equivale[1] <= s <= equivale[2]:
+            _, a, z, otro, b, y = equivale
+            clip, s = otro, b + (s - a) * (y - b) / (z - a)
+        return v.reel(clip, s, cerca)
 
     def seguir(a, z):
         """(nuevo inicio, nuevo final, cuánto se perdió al principio) de lo que iba de a hasta z; None si ya no hay nada debajo."""
@@ -121,10 +131,10 @@ def reanclar(antes, plan, mensajes):
         puntos = [a + (z - a) * k / n for k in range(n + 1)]
         corrido, vivos = 0.0, []
         for t in puntos:
-            x = v.reel(*antes.toma(min(t, antes.total - 1e-4)), t + corrido)
+            x = donde(min(t, antes.total - 1e-4), t + corrido)
             if x is None:
                 continue
-            if vivos and not -JUNTO <= x - vivos[-1][1] <= t - vivos[-1][0] + 0.4:
+            if vivos and not -JUNTO <= x - vivos[-1][1] <= t - vivos[-1][0] + crece:
                 break  # el resto se fue a otra parte del Reel
             corrido = x - t
             vivos.append((t, x))
@@ -136,7 +146,7 @@ def reanclar(antes, plan, mensajes):
             nombre = d.get("archivo") or d.get("texto") or d.get("que") or d.get("tipo")
             if tipo == "efecto":
                 t = montaje.momento(d["en"], antes.pals, "efecto")
-                x = v.reel(*antes.toma(t), t)
+                x = donde(t, t)
                 if x is not None:
                     d["en"] = conservar(d["en"], x, v, 0) or ancla_inicio(x, v)
                     quedan.append(d)
@@ -152,14 +162,20 @@ def reanclar(antes, plan, mensajes):
             na, nz, perdido = r
             if perdido > JUNTO and "desde" in d:
                 d["desde"] = round(d["desde"] + perdido, 3)
+            corto = False
+            if tipo == "broll" and (ruta := montaje.recurso(antes.p, d["archivo"])).suffix.lower() not in IMAGEN:
+                hay = montaje.dur_video(ruta) - d.get("desde", 0) - 0.04
+                if corto := nz - na > max(hay, z - a + 0.05):
+                    nz = na + hay
+                    mensajes.append(f"«{nombre}» se queda corto: al clip no le queda más video")
             d["inicio"] = conservar(d.get("inicio", 0), na, v, 0) or ancla_inicio(na, v)
             real = montaje.momento(d["inicio"], v.pals, "")
             if "hasta" in d:
-                if not (h := conservar(d["hasta"], nz, v, 1, real)):
+                if corto or not (h := conservar(d["hasta"], nz, v, 1, real)):
                     poner_fin(d, v, real, nz)
                 else:
                     d["hasta"] = h
-            elif tipo in ("broll", "faltante") and nz - na < z - a - 0.05:
+            elif tipo in ("broll", "faltante") and abs(nz - na - z + a) > 0.05:
                 poner_fin(d, v, real, nz)
             quedan.append(d)
         if lista is not None:
@@ -239,7 +255,7 @@ def propiedades(p, plan, d, v, msj):
         else:
             x[k] = round(valor, 3) if isinstance(valor, float) else valor
     if tipo == "corte" and "pausa_maxima" in d["cambios"] or tipo == "reel" and {"pausa_maxima", "aire"} & d["cambios"].keys():
-        reanclar(v, plan, msj)
+        reanclar(v, plan, msj, 1e9)
 
 
 def quitar(p, plan, d, v, msj):
@@ -432,7 +448,173 @@ def reemplazar(p, plan, d, v, msj):
         x["desde"] = 0
 
 
-OPERACIONES = {f.__name__: f for f in (propiedades, quitar, mover, borde, sonido, dividir, agregar, reemplazar)}
+# ---------- desde la transcripción: las palabras se nombran por su lugar en la toma ----------
+
+IGUALES = ("zoom", "x", "y", "color", "pausa_maxima")
+
+
+def dentro_de(p, c):
+    """Lugares de las palabras de la toma que entran en ese corte: la misma cuenta que montaje.tramos."""
+    return [k for k, w in enumerate(_palabras(p, c["clip"])) if c["inicio"] <= (w["i"] + w["f"]) / 2 < c["fin"]]
+
+
+def _limites(p, clip, de, a):
+    """(inicio, fin) de un corte que lleva esas palabras, con un poco de aire si lo hay."""
+    ws = _palabras(p, clip)
+    if not 0 <= de <= a < len(ws):
+        fallo("esas palabras no están en la transcripción de la toma")
+    antes = ws[de]["i"] - (ws[de - 1]["f"] if de else 0)
+    sigue = ws[a + 1]["i"] - ws[a]["f"] if a + 1 < len(ws) else 0.24
+    return round(ws[de]["i"] - min(0.12, max(0, antes) / 2), 3), round(ws[a]["f"] + min(0.12, max(0, sigue) / 2), 3)
+
+
+def _sacar(p, plan, clip, de, a, solo=None):
+    """Quita esas palabras de los cortes donde salgan (o solo de uno) y devuelve dónde estaban en la fila."""
+    lugar = None
+    for n in reversed(range(len(plan["cortes"]))):
+        c = plan["cortes"][n]
+        if c["clip"] != clip or solo is not None and n != solo:
+            continue
+        ks = dentro_de(p, c)
+        if not any(de <= k <= a for k in ks):
+            continue
+        izq, der = [k for k in ks if k < de], [k for k in ks if k > a]
+        partes = [{**c, "fin": _limites(p, clip, izq[0], izq[-1])[1]}] if izq else []
+        lugar = n + len(partes)
+        if der:
+            partes.append({**copy.deepcopy(c), "inicio": _limites(p, clip, der[0], der[-1])[0]})
+        plan["cortes"][n:n + 1] = partes
+    return lugar
+
+
+def _meter(p, plan, clip, de, a, lugar):
+    """Pone esas palabras en la fila; si continúan el corte vecino, lo alarga en vez de crear otro. Devuelve el corte donde quedaron."""
+    cs = plan["cortes"]
+    izq, der = (cs[lugar - 1] if lugar else None), (cs[lugar] if lugar < len(cs) else None)
+    ini, fin = _limites(p, clip, de, a)
+    sigue_izq = izq and izq["clip"] == clip and dentro_de(p, izq)[-1:] == [de - 1]
+    sigue_der = der and der["clip"] == clip and dentro_de(p, der)[:1] == [a + 1]
+    if sigue_izq:
+        izq["fin"] = fin
+        if sigue_der and all(izq.get(k) == der.get(k) for k in IGUALES):
+            izq["fin"] = der["fin"]
+            del cs[lugar]
+        return lugar - 1
+    if sigue_der:
+        der["inicio"] = ini
+        return lugar
+    vecino = next((c for c in (izq, der) if c and c["clip"] == clip), {})
+    cs.insert(lugar, {"clip": clip, "inicio": ini, "fin": fin, **{k: vecino[k] for k in IGUALES if k in vecino}})
+    return lugar
+
+
+def quitar_palabras(p, plan, d, v, msj):
+    """rangos: [{corte, de, a}] tal como se ven en el texto del Reel."""
+    for r in sorted(d["rangos"], key=lambda r: (-r["corte"], -r["de"])):
+        if not 0 <= r["corte"] < len(plan["cortes"]):
+            fallo("ese texto ya cambió")
+        _sacar(p, plan, plan["cortes"][r["corte"]]["clip"], r["de"], r["a"], r["corte"])
+    if not plan["cortes"]:
+        fallo("no puedes quitar todo lo que se dice")
+    reanclar(v, plan, msj)
+    return {}
+
+
+def recuperar(p, plan, d, v, msj):
+    n = _meter(p, plan, d["clip"], int(d["de"]), int(d["a"]), max(0, min(int(d["lugar"]), len(plan["cortes"]))))
+    ini, fin = _limites(p, d["clip"], int(d["de"]), int(d["a"]))
+    reanclar(v, plan, msj, fin - ini + 1)
+    return {"tipo": "corte", "n": n}
+
+
+def corregir(p, plan, d, v, msj):
+    """Cambia cómo se escribe algo en todo el Reel. 'mal' es lo que salió en la transcripción."""
+    signos = ".,;:!?¡¿…\"()«»“” "
+    mal, bien = d["mal"].strip(signos), d["bien"].strip()
+    todas = plan.setdefault("correcciones", {})
+    for k in [k for k in todas if k.lower() == mal.lower()]:
+        del todas[k]
+    if bien and bien != mal:
+        todas[mal] = bien
+        avisos = []
+        montaje.palabras(v.ts, plan, avisos)
+        if any(f"«{mal}»" in x for x in avisos):
+            otra = next((k for k in todas if k != mal and f" {mal.lower()} " in f" {k.lower()} "), None)
+            fallo(f"esas palabras ya las cambia la corrección de «{otra}»: elígelas completas" if otra else f"no encuentro «{mal}» en lo que se oye")
+    if not todas:
+        del plan["correcciones"]
+
+
+def montar(p, plan, d, v, msj):
+    """Arma los cortes con frases elegidas en orden: [{clip, de, a}]. Con 'final', las agrega a lo que ya hay."""
+    if not d.get("final"):
+        plan["cortes"] = []
+    antes = len(plan["cortes"])
+    for f in d["frases"]:
+        _meter(p, plan, f["clip"], int(f["de"]), int(f["a"]), len(plan["cortes"]))
+    if not plan["cortes"]:
+        fallo("elige al menos una frase")
+    if v:
+        reanclar(v, plan, msj)
+    return {"tipo": "corte", "n": min(antes, len(plan["cortes"]) - 1)}
+
+
+def cambiar_frase(p, plan, d, v, msj):
+    """Pone otra toma de la misma frase en su lugar; lo que iba encima se queda sobre la nueva."""
+    x, y = d["vieja"], d["nueva"]
+    lugar = _sacar(p, plan, x["clip"], x["de"], x["a"])
+    if lugar is None:
+        fallo("esa frase ya no está en el Reel")
+    n = _meter(p, plan, y["clip"], y["de"], y["a"], lugar)
+    a, b = _palabras(p, x["clip"]), _palabras(p, y["clip"])
+    reanclar(v, plan, msj, 1.5, (x["clip"], a[x["de"]]["i"], a[x["a"]]["f"], y["clip"], b[y["de"]]["i"], b[y["a"]]["f"]))
+    return {"tipo": "corte", "n": n}
+
+
+def guion(p, r):
+    """El texto del Reel para leerlo y editarlo: por corte, sus palabras; entre ellos, lo que se quitó de la misma toma.
+
+    Cada palabra: [lugar en la toma, cuántas de la toma junta, texto, inicio, fin]; las quitadas no llevan tiempos."""
+    cortes = []
+    for t in r["ts"]:  # una pausa quitada parte el corte en varios tramos
+        if not cortes or cortes[-1]["corte"] != t["corte"]:
+            cortes.append({"corte": t["corte"], "clip": t["clip"], "ks": []})
+    todas = {c["clip"]: _palabras(p, c["clip"]) for c in cortes}
+    lugares = {}
+    for c in cortes:
+        ws, salen, j = todas[c["clip"]], [], 0
+        suenan = {x["i"] for t in r["ts"] if t["corte"] == c["corte"] for x in t["pal"]}
+        usados = [k for k, w in enumerate(ws) if w["i"] in suenan]
+        for w in (w for w in r["pals"] if w["corte"] == c["corte"]):
+            m = next((m for m in range(1, len(usados) - j + 1) if " ".join(ws[k]["t"] for k in usados[j:j + m]) == w["o"]), 1)  # una corrección junta varias
+            salen.append([usados[j], m, w["t"], w["i"], w["f"]])
+            j += m
+        c["palabras"], c["ks"] = salen, usados
+        lugares.setdefault(c["clip"], []).append(c)
+    fuera = {}  # corte (o -1 - corte si va antes) -> palabras quitadas de la toma
+    for clip, cs in lugares.items():
+        ws, orden = todas[clip], sorted((c for c in cs if c["ks"]), key=lambda c: c["ks"][0])
+        if not orden:
+            continue
+        if antes := [k for k in range(orden[0]["ks"][0])]:
+            fuera[-1 - orden[0]["corte"]] = antes
+        for c, s in zip(orden, [*orden[1:], None]):
+            if faltan := list(range(c["ks"][-1] + 1, s["ks"][0] if s else len(ws))):
+                fuera[c["corte"]] = faltan
+    out = []
+    for n, c in enumerate(cortes):
+        def suelto(ks, lugar, sigue):
+            return {"fuera": True, "clip": c["clip"], "lugar": lugar, "sigue": sigue, "palabras": [[k, 1, todas[c["clip"]][k]["t"]] for k in ks]}
+        if ks := fuera.get(-1 - c["corte"]):
+            out.append(suelto(ks, c["corte"], False))
+        out.append({"corte": c["corte"], "clip": c["clip"], "palabras": c["palabras"]})
+        if ks := fuera.get(c["corte"]):
+            s = cortes[n + 1] if n + 1 < len(cortes) else None
+            out.append(suelto(ks, c["corte"] + 1, bool(s and s["clip"] == c["clip"] and s["ks"] and s["ks"][0] == ks[-1] + 1)))
+    return out
+
+
+OPERACIONES = {f.__name__: f for f in (propiedades, quitar, mover, borde, sonido, dividir, agregar, reemplazar, quitar_palabras, recuperar, corregir, montar, cambiar_frase)}
 
 
 def aplicar(p, plan, op, datos):
@@ -446,11 +628,17 @@ def aplicar(p, plan, op, datos):
     return nuevo, mensajes, elegido
 
 
-def empezar(p):
-    """Primer plan de un proyecto: todas las tomas enteras, una detrás de otra."""
+def empezar(p, formato="vertical", frases=None):
+    """Primer plan de un proyecto: con las frases elegidas o con todas las tomas enteras, una detrás de otra."""
+    if formato not in montaje.FORMATOS:
+        fallo("el formato es vertical u horizontal")
+    if frases:
+        plan = {"formato": formato, "cortes": []}
+        montar(p, plan, {"frases": frases}, None, [])
+        return plan
     cortes = []
     for f in clips(p):
         ws = _palabras(p, f.name)
         cortes.append({"clip": f.name, "inicio": round(max(0, ws[0]["i"] - 0.1), 3) if ws else 0,
                        "fin": round(ws[-1]["f"] + 0.1, 3) if ws else round(montaje.dur_video(f), 3)})
-    return {"formato": "vertical", "cortes": cortes} if cortes else fallo("el proyecto no tiene tomas en original/")
+    return {"formato": formato, "cortes": cortes} if cortes else fallo("el proyecto no tiene tomas en original/")

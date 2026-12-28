@@ -8,7 +8,7 @@ let cola = Promise.resolve(), fusion = null;
 
 // ---------- guardar, deshacer ----------
 
-function encolar(cuerpo, sentido, junta) {
+export function encolar(cuerpo, sentido, junta) {
   E.editando = (E.editando || 0) + 1;
   marcar('Guardando…');
   return cola = cola.then(async () => {
@@ -63,9 +63,12 @@ export function dividir() {
   const b = E.sel?.tipo === 'broll' && datosDe(E.sel);
   hacer('dividir', b && E.t > b.inicio && E.t < b.fin ? {...E.sel, t: E.t} : {t: E.t, iman: V.iman});
 }
-export function quitar() { if (E.sel && E.sel.tipo !== 'sub') hacer('quitar', E.sel); else aviso('Elige primero qué quitar'); }
+export function quitar() {
+  if (E.sel?.tipo === 'palabras') return E.sel.rangos.length ? hacer('quitar_palabras', {rangos: E.sel.rangos}) : aviso('Eso ya está quitado');
+  if (E.sel && E.sel.tipo !== 'sub') hacer('quitar', E.sel); else aviso('Elige primero qué quitar');
+}
 export function hastaElCursor(lado) {
-  const sel = E.sel && !['sub', 'efecto', 'musica'].includes(E.sel.tipo) ? E.sel : {tipo: 'corte', n: corteEn(E.t)};
+  const sel = E.sel && !['sub', 'efecto', 'musica', 'palabras'].includes(E.sel.tipo) ? E.sel : {tipo: 'corte', n: corteEn(E.t)};
   hacer('borde', sel.tipo === 'corte' ? {...sel, lado, s: enToma(sel.n, E.t), iman: V.iman} : {...sel, lado, t: E.t});
 }
 export const agregar = (tipo, mas = {}) => hacer('agregar', {tipo, t: E.t, ...mas}).then(r => {
@@ -282,4 +285,4 @@ const alDia = () => {
 on('estado', alDia);
 on('seleccion', alDia);
 export {NOMBRE, ir};
-on('empezar', () => encolar({op: 'empezar'}, 'nuevo'));
+on('empezar', formato => encolar({op: 'empezar', datos: {formato}}, 'nuevo'));

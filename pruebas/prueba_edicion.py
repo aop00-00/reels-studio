@@ -1,7 +1,7 @@
 import copy, unittest
 
 from base import Caso
-import edicion, montaje
+import edicion, frases, montaje
 from comun import FPS, leer
 
 A = "Nadie lo veía entrenar solo. Llegaba antes que todos al gimnasio. Y un día todo cambió para siempre."
@@ -179,6 +179,9 @@ class Operaciones(Caso):
         p = self.hacer("propiedades", tipo="corte", n=0, cambios={"pausa_maxima": 0})
         self.assertGreater(self.r["total"], antes["total"] + 1)
         self.assertEqual(self.sobre(0), "Llegaba antes que todos al gimnasio.")
+        largo = {**self.plan_, "broll": [{"archivo": "foto.jpg", "inicio": {"frase": "Llegaba antes"}, "hasta": {"frase": "cambió"}, "motivo": "mostrar", "razon": "x"}]}
+        self.hacer("propiedades", largo, tipo="corte", n=0, cambios={"pausa_maxima": 0})
+        self.assertEqual(self.sobre(0), "Llegaba antes que todos al gimnasio. Y un día todo cambió")  # cruza la pausa que regresó
         p = self.hacer("propiedades", p, tipo="corte", n=0, cambios={"pausa_maxima": None, "zoom": 1.2})
         self.assertEqual(self.r["total"], antes["total"])
         self.assertEqual(self.hacer("propiedades", tipo="reel", cambios={"tipografia": "cine"})["tipografia"], "cine")
@@ -198,6 +201,97 @@ class Operaciones(Caso):
         p = self.hacer("quitar", tipo="corte", n=0)
         with self.assertRaises(SystemExit):
             self.hacer("quitar", p, tipo="corte", n=0)
+
+    # ---------- desde la transcripción ----------
+
+    def k(self, clip, palabra, n=0):
+        """Lugar de una palabra en la toma."""
+        return [i for i, w in enumerate(self.ws[clip]) if w["t"].startswith(palabra)][n]
+
+    def todo(self):
+        return " ".join(w["t"] for w in self.r["pals"])
+
+    def texto(self, plan):
+        return [(("-" if b.get("fuera") else "") + " ".join(w[2] for w in b["palabras"])) for b in edicion.guion(self.p, self.r)]
+
+    def test_quitar_y_recuperar_palabras(self):
+        a, z = self.k("a.mp4", "que"), self.k("a.mp4", "todos")
+        p = self.hacer("quitar_palabras", rangos=[{"corte": 0, "de": a, "a": z}])  # «Llegaba antes al gimnasio»
+        self.assertIn("Llegaba antes al gimnasio.", self.todo())
+        self.assertEqual(self.sobre(0), "Llegaba antes al gimnasio.")
+        self.assertEqual(self.texto(p)[1], "-que todos")
+        q = self.hacer("recuperar", p, clip="a.mp4", de=a, a=z, lugar=1)
+        self.assertEqual(len(q["cortes"]), 2)  # vuelve a ser un solo corte
+        self.assertEqual(q["cortes"], self.plan_["cortes"])
+        self.assertEqual(self.sobre(0), "Llegaba antes que todos al gimnasio.")
+
+    def test_recuperar_mas_de_lo_que_dura_el_clip(self):
+        plan = {**self.plan_, "broll": [{**self.plan_["broll"][0], "desde": 6.6}]}
+        a, z = self.k("a.mp4", "que"), self.k("a.mp4", "todos")
+        p = {**plan, "broll": []}
+        p = self.hacer("quitar_palabras", p, rangos=[{"corte": 0, "de": a, "a": z}])
+        p = {**p, "broll": [{**plan["broll"][0], "desde": 6.4}]}
+        p = self.hacer("recuperar", p, clip="a.mp4", de=a, a=z, lugar=1)
+        self.assertIn("se queda corto", self.dice[0])
+
+    def test_recuperar_a_medias(self):
+        a, z = self.k("a.mp4", "antes"), self.k("a.mp4", "al")
+        p = self.hacer("quitar_palabras", rangos=[{"corte": 0, "de": a, "a": z}])
+        self.assertIn("Llegaba gimnasio.", self.todo())
+        q = self.hacer("recuperar", p, clip="a.mp4", de=a, a=a, lugar=1)
+        self.assertEqual(len(q["cortes"]), 3)
+        self.assertIn("Llegaba antes gimnasio.", self.todo())
+        q = self.hacer("recuperar", p, clip="a.mp4", de=a + 1, a=a + 2, lugar=1)
+        self.assertEqual(len(q["cortes"]), 4)
+        self.assertIn("Llegaba que todos gimnasio.", self.todo())
+
+    def test_quitar_en_varios_cortes(self):
+        p = self.hacer("quitar_palabras", rangos=[{"corte": 0, "de": self.k("a.mp4", "para"), "a": len(self.ws["a.mp4"]) - 1}, {"corte": 1, "de": 0, "a": 5}])
+        self.assertIn("todo cambió Eso fue", self.todo())
+        self.assertEqual([t[:12] for t in self.texto(p)], ["Nadie lo veí", "-para siempr", "-Llegaba ant", "Eso fue lo q"])
+        with self.assertRaises(SystemExit):
+            self.hacer("quitar_palabras", rangos=[{"corte": 0, "de": 0, "a": 99}, {"corte": 1, "de": 0, "a": 99}])
+
+    def test_corregir(self):
+        p = self.hacer("corregir", mal="Llegaba", bien="Llegué")
+        self.assertEqual(self.todo().count("Llegué"), 2)
+        self.assertEqual(self.sobre(0), "Llegué antes que todos al gimnasio.")  # las frases del plan se siguen encontrando
+        p = self.hacer("corregir", mal="un día todo", bien="de pronto")
+        self.assertIn("Y de pronto cambió", self.todo())
+        self.assertIn("Y de pronto cambió para siempre.", " ".join(self.texto(p)))
+        with self.assertRaises(SystemExit) as e:
+            self.hacer("corregir", p, mal="día", bien="tarde")
+        self.assertIn("«un día todo»", str(e.exception))
+        p = self.hacer("corregir", p, mal="un día todo", bien="un día todo")
+        self.assertNotIn("correcciones", p)
+
+    def test_montar_con_frases_de_varias_tomas(self):
+        b0 = self.k("b.mp4", "Eso")
+        p = self.hacer("montar", frases=[{"clip": "b.mp4", "de": b0, "a": len(self.ws["b.mp4"]) - 1}, {"clip": "a.mp4", "de": 0, "a": 4}, {"clip": "a.mp4", "de": 5, "a": 10}])
+        self.assertEqual(self.todo(), "Eso fue lo que aprendí. Nadie lo veía entrenar solo. Llegaba antes que todos al gimnasio.")
+        self.assertEqual(len(p["cortes"]), 2)  # las dos seguidas de la misma toma son un corte
+        self.assertEqual(self.sobre(0), "Llegaba antes que todos al gimnasio.")
+        q = self.hacer("montar", p, final=True, frases=[{"clip": "a.mp4", "de": 11, "a": 13}])
+        self.assertEqual(len(q["cortes"]), 2)
+        self.assertEqual(self.elegido, {"tipo": "corte", "n": 1})
+        self.assertEqual(edicion.empezar(self.p, "horizontal", [{"clip": "a.mp4", "de": 0, "a": 4}])["formato"], "horizontal")
+
+    def test_otra_toma_de_la_misma_frase_conserva_su_broll(self):
+        plan = {"cortes": self.plan_["cortes"][:1], "broll": self.plan_["broll"][:1]}
+        p = self.hacer("cambiar_frase", plan, vieja={"clip": "a.mp4", "de": 5, "a": 10}, nueva={"clip": "b.mp4", "de": 0, "a": 5})
+        self.assertEqual(self.todo(), "Nadie lo veía entrenar solo. Llegaba antes que todos otra vez. Y un día todo cambió para siempre.")
+        self.assertEqual([c["clip"] for c in p["cortes"]], ["a.mp4", "b.mp4", "a.mp4"])
+        self.assertEqual(self.sobre(0), "Llegaba antes que todos otra vez.")
+        self.assertEqual(self.dice, [])
+
+    def test_frases_repetidas(self):
+        fs, grupos = frases.de_tomas({"a.mp4": self.ws["a.mp4"], "b.mp4": self.ws["b.mp4"]})
+        self.assertEqual([f["texto"] for f in fs][0], "Nadie lo veía entrenar solo.")
+        self.assertEqual([[fs[k]["texto"] for k in g] for g in grupos], [["Llegaba antes que todos al gimnasio.", "Llegaba antes que todos otra vez."]])
+        self.assertEqual(frases.repetidas(["Yo quise rendirme muchas veces".split(), "Eso fue lo que aprendí de él".split(), "Sí claro".split(), "Sí claro".split()]), [])
+        self.assertEqual(frases.repetidas(["No se trata de talento".split(), "Se trata de volver mañana".split()]), [])
+        self.assertEqual(frases.repetidas(["Llegaba antes que todos al gimnasio".split(), "Llegaba al gimnasio antes que todos".split()]), [[0, 1]])
+        self.assertIn("Idea 1, dicha 2 veces", self.reel("repetidas", self.nombre)[1])
 
 
 if __name__ == "__main__":

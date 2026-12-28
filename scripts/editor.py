@@ -5,7 +5,7 @@ mismo plan.json que Claude, y cada tiempo sale de montaje.resolver, así que lo 
 import hashlib, json, math, os, re, secrets, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import control, edicion, montaje, notas
+import control, edicion, frases, montaje, notas
 from comun import IMAGEN, RAIZ, VIDEO, clips, dentro, escribir, existente, fallo, leer
 from taller import Taller, fuentes
 
@@ -32,6 +32,7 @@ class Editor:
         self.plan_f = self.p / "plan.json"
         self.taller = Taller(self.p / "trabajo/editor")
         self.candado = threading.RLock()  # montaje guarda el formato en variables del módulo: un cálculo a la vez
+        self.habladas = None, {}  # (tomas, frases ya calculadas)
         self.archivos, self.render, self.visto = None, {"estado": "nada"}, time.monotonic()
         self.versiones_d, self.mio, self.copiado = self.p / "trabajo/versiones", None, -math.inf  # mio: lo último que escribió este editor
 
@@ -65,7 +66,7 @@ class Editor:
             x["y"] = t.get("y", marca["textos"][t["estilo"]]["y"])
         if r["gancho"]:
             d["gancho"]["y"] = r["gancho"]["y"]
-        d |= {"dibujo": montaje.dibujo(r, marca), "tipografia": marca["tipografia"],
+        d |= {"guion": edicion.guion(self.p, r), "dibujo": montaje.dibujo(r, marca), "tipografia": marca["tipografia"],
               "letra": {"color": e["color"], "borde": e["borde"], "grosor": e["grosor_borde"], "sombra": e.get("sombra", 0.6)}}
         return d
 
@@ -77,6 +78,15 @@ class Editor:
             out.append({"archivo": f.name, "dur": round(montaje.dur_video(f), 3), "w": w, "h": h, "audio": montaje.info(f)["audio"],
                         "palabras": [[w["t"], w["i"], w["f"]] for w in leer(pj)] if pj.is_file() else None})
         return out
+
+    def frases(self):
+        """Todo lo dicho en las tomas, por frase, y qué frases son la misma idea."""
+        tomas = frases.leer_tomas(self.p)
+        clave = [(c, len(ws), ws[-1]["f"] if ws else 0) for c, ws in tomas.items()]
+        if self.habladas[0] != clave:
+            fs, grupos = frases.de_tomas({c: ws for c, ws in tomas.items() if ws})
+            self.habladas = clave, {"frases": fs, "repetidas": grupos}
+        return self.habladas[1]
 
     def medios(self):
         """Lo que se puede poner encima de la voz: recursos/ y marca/."""
@@ -107,7 +117,7 @@ class Editor:
             formato = (d["plan"] or {}).get("formato", "vertical") if isinstance(d["plan"], dict) else "vertical"
             marca = leer(RAIZ / "marca/marca.json")
             musica = RAIZ / "marca/musica"
-            d |= {"formato": formato, "formatos": montaje.FORMATOS, "tomas": self.tomas(), "medios": self.medios(), "fuentes": fuentes(),
+            d |= {"formato": formato, "formatos": montaje.FORMATOS, "tomas": self.tomas(), **self.frases(), "medios": self.medios(), "fuentes": fuentes(),
                   "notas": self.notas(d["linea"]), "tipografias": [*marca["tipografias"], "propia"],
                   "musicas": sorted(f.name for f in musica.iterdir() if f.suffix.lower() in MUSICA) if musica.is_dir() else [],
                   "opciones": {"movimiento": montaje.MOVIMIENTOS, "color": montaje.COLORES, "encuadre": ("llenar", "ajustar"),
@@ -149,7 +159,7 @@ class Editor:
             if d.get("version"):
                 nuevo = leer(dentro(self.versiones_d, d["version"], "versión"))
             elif d.get("op") == "empezar":
-                nuevo = edicion.empezar(self.p) if not self.plan_f.is_file() else fallo("este proyecto ya tiene plan")
+                nuevo = edicion.empezar(self.p, **d.get("datos", {})) if not self.plan_f.is_file() else fallo("este proyecto ya tiene plan")
             elif "plan" in d:
                 nuevo = d["plan"]
             else:

@@ -232,6 +232,41 @@ function prepararSonido() {
   }
 }
 
+// Trozos sueltos de las tomas, uno detrás de otro: para comparar frases antes de ponerlas en el Reel.
+let sueltos = null;
+export async function sonar(trozos, alCambiar) {
+  if (sueltos) { clearInterval(sueltos.reloj); for (const f of sueltos.fs) try { f.stop(); } catch { /* ya terminó */ } sueltos = null; }
+  if (!trozos.length) return;
+  if (E.tocando) tocar(false);
+  prepararSonido();
+  await ctx.resume();
+  const xs = trozos.map(q => audio(enlace('audio', 'original', q.clip))), yo = sueltos = {fs: [], reloj: 0};
+  await Promise.all(xs.map(x => x.listo));
+  if (sueltos !== yo) return;
+  let en = ctx.currentTime + .06;
+  const cambios = [];
+  trozos.forEach((q, i) => {
+    if (!xs[i].datos) return;
+    const f = ctx.createBufferSource(), g = ctx.createGain(), dura = q.hasta - q.desde;
+    f.buffer = xs[i].datos;
+    g.gain.setValueAtTime(0, en); g.gain.linearRampToValueAtTime(1, en + .01);
+    g.gain.setValueAtTime(1, en + dura - .03); g.gain.linearRampToValueAtTime(0, en + dura);
+    f.connect(g).connect(salida);
+    f.start(en, q.desde, dura);
+    yo.fs.push(f);
+    cambios.push([en, i]);
+    en += dura;
+  });
+  let ultimo = null;
+  yo.reloj = setInterval(() => {
+    const t = ctx.currentTime, i = t >= en ? -1 : cambios.findLast(c => t >= c[0])?.[1];
+    if (i === undefined || i === ultimo) return;
+    ultimo = i;
+    if (i < 0) { clearInterval(yo.reloj); sueltos = null; }
+    alCambiar?.(i);
+  }, 60);
+}
+
 export async function tocar(si = !E.tocando) {
   if (si === E.tocando || !E.d?.linea) return;
   if (!si) {
@@ -240,6 +275,7 @@ export async function tocar(si = !E.tocando) {
     emitir('tocando');
     return pintar();
   }
+  if (sueltos) sonar([]);
   prepararSonido();
   await ctx.resume();
   if (E.t >= E.d.linea.duracion - .05) ir(0);
