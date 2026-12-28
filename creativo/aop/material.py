@@ -12,13 +12,13 @@ from fichas import Rechazo
 
 VIDEO = {".mp4", ".mov", ".mkv", ".m4v", ".webm", ".avi"}  # las mismas que acepta el editor
 FRAME = 1 / 30
-TAIL = 0.5     # la última palabra puede cerrar un poco después de la imagen
+TAIL = 0.5     # más allá de esto, la transcripción parece de otra toma
 OVERLAP = 0.05  # solape natural entre tramos vecinos
-INSIDE = 0.12  # igual que el control del editor: más adentro de una palabra es cortarla a la mitad
+INSIDE = 0.12  # igual que el control del editor: más adentro de una palabra es cortarla a la mitad, también al acabarse la imagen
 HEAVY = threading.Lock()  # una comprobación completa a la vez
 NO_PROBE = ("Para aprobar hace falta comprobar los videos con ffprobe, que viene con FFmpeg y se instala con el editor. No lo encontré "
             "en esta computadora. Puedes seguir escribiendo, planeando y guardando.")
-known = {}     # (ruta, tamaño, fecha) -> duración, o por qué no sirve
+known = {}     # (ruta, tamaño, fecha) -> duración. Una falla no se recuerda: pudo ser pasajera
 
 
 def mark(path):
@@ -29,25 +29,28 @@ def mark(path):
 # ---------- qué hay grabado ----------
 
 def transcript(path):
-    """(palabras, por qué no hay voz). Una palabra rara no descarta la toma: se revisa solo si alguien la elige."""
+    """(palabras, por qué no hay voz, si está dañada). Una palabra rara no descarta la toma: se revisa solo si alguien la elige."""
+    if path.is_symlink():
+        return [], "Su transcripción es un enlace, no un archivo.", True
     try:
         words = fichas.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(words, list):
             raise ValueError
     except FileNotFoundError:
-        return [], "Sin transcribir: usa ./reel transcribir para elegir frases. Mientras, sirve para escenas sin voz."
+        return [], "Sin transcribir: usa ./reel transcribir para elegir frases. Mientras, sirve para escenas sin voz.", False
     except (ValueError, OSError, RecursionError):
-        return [], "No se puede leer su transcripción. Vuelve a transcribirla."
+        return [], "No se puede leer su transcripción. Vuelve a transcribirla.", True
     out = []
     for n, w in enumerate(words, 1):
         if not (isinstance(w, dict) and isinstance(w.get("t"), str) and all(type(w.get(k)) in (int, float) and math.isfinite(w[k]) for k in "if")):
-            return [], f"La palabra {n} de su transcripción no trae texto y tiempos. Vuelve a transcribirla."
+            return [], f"La palabra {n} de su transcripción no trae texto y tiempos. Vuelve a transcribirla.", True
         out.append(dict(t=w["t"], i=w["i"], f=w["f"]))
-    return out, "" if out else "No se oyó voz. Sirve para escenas sin voz."
+    return out, "" if out else "No se oyó voz. Sirve para escenas sin voz.", False
 
 
 def clips(project):
-    """{nombre: {file, words, voz, note, stop}}. stop: no se puede usar; note: solo sirve sin voz."""
+    """{nombre: {file, words, voz, note, stop, bad, old}}. stop: no se puede usar; note: no hay frases que elegir.
+    bad: la transcripción existe y no se puede leer; old: es de antes que el video."""
     orig, work = project / "original", project / "trabajo"
     if any(x.is_symlink() for x in (project, orig, work)) or not orig.is_dir():
         return {}
@@ -56,10 +59,11 @@ def clips(project):
     for f in files:
         twins = [x.name for x in files if x.stem.casefold() == f.stem.casefold() and x != f]
         path = work / (f.stem + ".palabras.json")
-        words, note = ([], "Su transcripción es un enlace, no un archivo.") if path.is_symlink() else transcript(path)
+        words, note, bad = transcript(path)
+        old = bool(words) and f.stat().st_mtime > path.stat().st_mtime + 2
         stop = "Está vacía: el archivo pesa 0 bytes." if not f.stat().st_size else (
             f"Se llama igual que {twins[0]} y las dos usarían la misma transcripción. Cambia el nombre de una y transcríbela otra vez." if twins else "")
-        out[f.name] = dict(file=f, words=[] if stop else words, voz=fichas.digest(words), note=note, stop=stop)
+        out[f.name] = dict(file=f, words=[] if stop else words, voz=fichas.digest(words), note=note, stop=stop, bad=bad, old=old)
     return out
 
 
@@ -76,7 +80,7 @@ def sources(root):
         except OSError:
             continue
         if found:
-            out[name] = {clip: {k: v for k, v in c.items() if k != "file"} for clip, c in found.items()}
+            out[name] = {clip: {k: c[k] for k in ("words", "voz", "note", "stop")} for clip, c in found.items()}
     return out
 
 
@@ -85,11 +89,11 @@ def sources(root):
 def duration(path):
     """Segundos hasta donde de verdad llega la imagen, o Rechazo."""
     key = mark(path)
-    if key not in known:
-        known[key] = measure(path)
-    if isinstance(known[key], str):
-        raise Rechazo(known[key])
-    return known[key]
+    length = known.get(key) or measure(path)
+    if isinstance(length, str):
+        raise Rechazo(length)
+    known[key] = length
+    return length
 
 
 def ask(path, *args):
@@ -101,7 +105,7 @@ def ask(path, *args):
 def measure(path):
     """Un archivo cortado a la mitad dice durar lo de siempre: por eso se busca el último cuadro."""
     try:
-        d = ask(path, "-show_entries", "format=duration:stream=codec_type,duration:stream_disposition=attached_pic")
+        d = ask(path, "-show_entries", "format=duration,start_time:stream=codec_type,duration:stream_disposition=attached_pic")
         video = next(s for s in d["streams"] if s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic"))
         says = min(float(x["duration"]) for x in (d["format"], video) if x.get("duration"))
         for start in (max(0, says - 1.5), 0):  # si el final no responde, se recorre entero
@@ -110,8 +114,11 @@ def measure(path):
             ends = [float(x.get("pts_time", x.get("dts_time", 0))) + float(x.get("duration_time", 0)) for x in packets]
             if ends:
                 break
-        real = min(says, max(ends))
+        real = min(says, max(ends) - float(d["format"].get("start_time") or 0))  # hay MKV cuyo reloj no empieza en cero
         if not 0 < real < math.inf:
+            raise ValueError
+        # una copia interrumpida puede traer el índice completo y ceros en vez de imagen: hay que abrir un cuadro del final
+        if not ask(path, "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-read_intervals", f"{max(0, max(ends) - 1.5)}%+#1").get("frames"):
             raise ValueError
     except (StopIteration, KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError):
         return "no se puede leer como video. Vuelve a copiarla desde el original."
@@ -161,11 +168,11 @@ def voice(name, clip, s, dur):
             raise bad(k, "no tiene texto")
         if w["i"] < 0 or w["f"] < w["i"]:
             raise bad(k, "termina antes de empezar")
-        if w["f"] == w["i"] and k in (a, b):
+        if w["f"] == w["i"] and k == b:  # al final su centro queda fuera del corte y el editor la omite
             raise bad(k, "no tiene duración")
         if k > a and w["i"] < words[k - 1]["i"] - OVERLAP:
             raise bad(k, "empieza antes que la palabra anterior")
-        if dur is not None and (w["f"] > dur + TAIL or w["i"] >= dur):
+        if dur is not None and (w["f"] > dur + INSIDE or w["i"] >= dur):
             raise bad(k, f"termina en {w['f']:.2f} s y la toma dura {dur:.2f} s")
     start, end = words[a]["i"], words[b]["f"] if dur is None else min(words[b]["f"], dur)
     if end - start < FRAME:
@@ -178,6 +185,8 @@ def voice(name, clip, s, dur):
 
 def silent(name, clip, s, dur):
     """(inicio, fin, posiciones que se oyen de fondo) de una escena sin voz."""
+    if clip["bad"]:  # el editor tampoco abre el proyecto así
+        raise Rechazo(f"{name}: {clip['note']}")
     start, end = s["from"], s["to"]
     if start in ("", None) or end in ("", None):
         raise Rechazo("escribe desde qué segundo y hasta cuál")
@@ -266,8 +275,10 @@ def review(item, root, strict=False):
         late = [w for w in clip["words"] if w["f"] > clip.get("duration", math.inf) + TAIL]
         if late:
             notes.append(f"{name}: su transcripción sigue después del final del video. ¿Es la de otra toma?")
+        elif clip["old"]:
+            notes.append(f"{name}: el video es más nuevo que su transcripción. Si lo cambiaste después de transcribir, transcríbelo otra vez")
     return dict(errors=errors, notes=notes, cuts=cuts, used=used, clips={name: [c[k] for k in ("voz", "note", "stop")] for name, c in found.items()},
-                lengths={name: c["duration"] for name, c in used.items() if "duration" in c})
+                lengths={name: c["duration"] for name, c in found.items() if "duration" in c})
 
 
 # ---------- aprobar y entregar ----------
@@ -356,6 +367,10 @@ def export(db, root, key, huella):
         return dict(formato=done["formato"], cortes=done["cortes"])
 
 
-def revoke(db, key):
+def revoke(db, key, huella):
+    """Retira la aprobación que se ve en pantalla, no la de otra ventana."""
     with fichas.base(db, True) as con:
+        item, done = fichas.get(con, key)
+        if done and done["huella"] != huella:
+            raise Rechazo("No retiré nada: en otra ventana se aprobó una versión distinta de la que ves aquí.", 409, rev=item["rev"], current=item, approval=done)
         con.execute("DELETE FROM aprobaciones WHERE id=?", (key,))

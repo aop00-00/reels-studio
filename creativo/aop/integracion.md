@@ -4,6 +4,8 @@ Desde la raíz del repositorio, con Python 3.10 o posterior, ejecuta `python cre
 
 Escribir y planear solo requiere Python y navegador. Para aprobar un montaje hace falta además ffprobe, que viene con FFmpeg y se instala con el editor.
 
+Si cierras el taller por error, lo que escribiste sigue en la página: descarga la ficha antes de cerrarla, abre el taller otra vez y usa «Abrir una ficha descargada». El enlace cambia en cada arranque.
+
 ## Flujo
 1. Elige un borrador o una plantilla. Completa Idea y selecciona un gancho. Guarda antes de salir. Un borrador incompleto se puede guardar siempre; lo que falta solo impide aprobar.
 2. En Guion visual, completa las escenas. Cada una es «Con voz» o «Sin voz» (silencio o ambiente). Las duraciones son estimaciones. En Rodaje marca cada toma revisada y prepara la foto o cuadro de portada. Descarga el guion incluso con pendientes.
@@ -18,20 +20,24 @@ Aprobar y descargar se deciden en el taller, no en la página: cada vez lee la f
 |---|---|
 | Guion, formato, tramos, permisos o portada | La aprobación se retira. No vuelve sola aunque regreses al texto anterior |
 | El video es otro, está incompleto o vacío | No se exporta. Si devuelves el archivo original, vuelve a servir |
+| El video es más nuevo que su transcripción | Avisa, sin bloquear: puede que las palabras sean de otra versión de la toma |
 | Transcribiste otra vez | Hay que aprobar de nuevo, porque los tiempos cambian. Si cambió una frase, muestra la de antes y la de ahora |
 | Resultados, aprendizajes, fecha o audiencia | La aprobación se conserva |
 | Ficha aprobada con la primera versión del taller | Conserva todo su contenido, pero hay que comprobarla y aprobarla otra vez |
 
 Antes de aprobar compara tu objetivo, lo escrito y lo elegido. No bloquea por duración: tú decides. El editor ajusta pausas y márgenes, así que la duración final la da el editor.
 
-No se puede aprobar si dos escenas usan el mismo tramo de una toma, si dos videos del proyecto se llaman igual salvo la extensión (compartirían transcripción) o si una escena sin voz corta una palabra a la mitad.
+No se puede aprobar si dos escenas usan el mismo tramo de una toma, si una escena usa un video que se llama igual que otro salvo la extensión (compartirían transcripción), si una escena sin voz corta una palabra a la mitad o si la transcripción de la toma está dañada.
+
+La comprobación abre la toma y llega hasta su final, pero no revisa cada cuadro: un daño a la mitad del video se vería al armar el borrador en el editor.
 
 ## Tus fichas y sus copias
 Viven en `~/.reels-studio/aop.sqlite`, fuera del repositorio. No subas fichas con datos sensibles a GitHub ni uses máquinas compartidas: el navegador recibe las transcripciones locales al cargar.
 
 - **Versiones anteriores**, en la pestaña Idea: cada vez que guardas, la versión que reemplazas queda ahí. Se conservan las últimas 40 de cada ficha, las 10 aprobadas más recientes, la original de la primera versión del taller y las que marques con «Conservar siempre». Recuperar una crea una revisión nueva; no borra las demás.
 - **Copias automáticas**, en `~/.reels-studio/copias/`: una por día, de los últimos 7 días de uso, actualizada como mucho cada media hora. Además se guarda una copia `original` antes de actualizar una base de la primera versión, y esa no se borra. Están en el mismo disco: si quieres protegerte de que falle la computadora, copia de vez en cuando la carpeta `~/.reels-studio` a otro lado con el taller cerrado.
-- **Si el archivo se daña o desaparece**, el taller lo dice, no lo toca y ofrece las copias. El archivo dañado se aparta en `copias/` con el nombre `apartada-…`. No repongas archivos a mano: usa el botón.
+- **Si el archivo se daña o desaparece**, el taller lo dice, no lo toca y ofrece las copias. Lo que estés escribiendo se queda en pantalla. El archivo que se reemplaza se aparta en `copias/` con el nombre `apartada-…`. No repongas archivos a mano: usa el botón.
+- **Copias de seguridad**, al final de la pantalla de inicio: la misma lista, siempre disponible. Usar una cambia todas tus fichas a la vez; las que había se apartan y también aparecen ahí, así que tiene vuelta atrás. Para regresar una sola ficha usa Versiones anteriores.
 - **Para llevar una ficha a otra computadora**, «Descargar ficha JSON» y luego «Abrir una ficha descargada» en la pantalla de inicio. Nada se guarda hasta que pulses Guardar, y nunca llega aprobada. Si ya la tenías, eliges entre versión nueva o copia.
 - **Dos ventanas abiertas**: si otra guardó antes, lo que escribiste sigue en pantalla y eliges entre guardarlo como copia, guardarlo encima (la otra versión queda en Versiones anteriores), descargarlo o abrir la guardada.
 - **Volver a la primera versión del taller**: abre con normalidad las fichas que no hayas guardado con esta. Las guardadas aquí ya no las admite; para eso está la copia `original`.

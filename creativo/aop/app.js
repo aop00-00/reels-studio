@@ -6,13 +6,13 @@ const tabs=['Idea','Guion visual','Rodaje','Montaje','Resultados'];
 const WPM=135; // palabras por minuto, para estimar lo hablado
 let data,p,snapshot,tab=0,dirty=false,edited=false,busy=false;
 let checked=null,turn=0,timer;          // última revisión de Montaje
-let note='',clash=null,past=null,incoming=null; // lo que muestra la franja de avisos
-const options=(values,current)=>[...new Set([...values,current||''])].filter(v=>v||values.includes('')).map(v=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(labels[v]||v||'Elegir…')+'</option>').join('');
+let note='',clash=null,past=null,incoming=null,shelf=null; // lo que muestra la franja de avisos; shelf: copias que pidió ver
+const options=(values,current,names=labels)=>[...new Set([...values,current||''])].filter(v=>v||values.includes('')).map(v=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(Object.hasOwn(names,v)?names[v]:v||'Elegir…')+'</option>').join('');
 const button=(action,title,idx='',cls='')=>'<button class="'+cls+'" data-action="'+action+'" data-i="'+idx+'">'+esc(title)+'</button>';
-function field(key,name,type='text',obj=p) {
+function field(key,name,type='text',obj=p,names=labels) {
   const value=obj[key]??'', attrs=' data-key="'+esc(key)+'"';
   let html;
-  if(Array.isArray(type)) html='<select'+attrs+'>'+options(type,value)+'</select>';
+  if(Array.isArray(type)) html='<select'+attrs+'>'+options(type,value,names)+'</select>';
   else if(type==='area') html='<textarea'+attrs+'>'+esc(value)+'</textarea>';
   else if(type==='number'||type==='count'){
     const bad=wrong(value,type==='count');
@@ -22,14 +22,15 @@ function field(key,name,type='text',obj=p) {
   return '<label>'+esc(name)+html+'</label>';
 }
 // Un número mal escrito se queda tal cual en el campo, con su motivo. El servidor lo vuelve a comprobar al guardar.
-function parse(text){
+function parse(text,whole){
   const v=text.trim();
-  return /^\d+([.]\d+)?$/.test(v)?+v:/^\d{1,3}(,\d{3})+([.]\d+)?$/.test(v)?+v.replaceAll(',',''):v;
+  if(whole&&v.includes('.'))return v; // 2.000 puede ser dos mil o dos: que lo diga el usuario
+  return /^\d+([.]\d+)?$/.test(v)?+v:/^[1-9]\d{0,2}(,\d{3})+([.]\d+)?$/.test(v)?+v.replaceAll(',',''):v;
 }
 function wrong(v,whole){
   if(v===''||v==null)return '';
-  if(typeof v==='string')return v.startsWith('-')?'No puede ser negativo':'Escribe solo el número, por ejemplo '+(whole?'1250':'12.5');
-  return v>1e9?'Es demasiado grande':whole&&v%1?'Es un conteo: va sin decimales':'';
+  if(typeof v==='string')return whole&&v.includes('.')?'Es un conteo: va sin puntos ni decimales':v.startsWith('-')?'No puede ser negativo':'Escribe solo el número, por ejemplo '+(whole?'1250':'12.5');
+  return v>1e9?'Es demasiado grande':whole&&v%1?'Es un conteo: va sin puntos ni decimales':'';
 }
 const known=v=>typeof v==='number'?v:null;
 const template=(item=p)=>data.templates.find(t=>t.id===item.template)||{nombre:item.template||'Sin plantilla',missing:true,formatos:['vertical','horizontal'],requiere:[],beats:[],gancho:'',promesa:'',cta:'',evitar:''};
@@ -37,6 +38,7 @@ const scene=(s={})=>({id:crypto.randomUUID().slice(0,8),kind:'voz',text:s.text||
 const approved=()=>!edited&&data.approvals[p.id];
 const when=v=>v?new Date(v).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'}):'sin fecha';
 const tell=text=>$('status').textContent=text;
+const idle=text=>tell(dirty?'Sin guardar':text); // no tapa que hay algo sin guardar
 function create(id,e={}){
   const t=data.templates.find(x=>x.id===id);
   open({title:'Nuevo reel',template:id,format:t.formatos[0],pillar:t.pilares[0],duration:t.duracion_s[1],distribution:'Trial',hypothesis:'',cover:'',coverShot:'',shoot:'',...e,
@@ -45,7 +47,7 @@ function create(id,e={}){
 function open(item,old){ // old: la guardada a la que reemplaza, por si se descarta
   snapshot=old&&JSON.stringify(old);
   data.items=old?data.items.map(x=>x===old?item:x):[item,...data.items];
-  p=item;tab=0;past=incoming=null;changed();render();
+  p=item;tab=0;past=incoming=shelf=null;changed();render();
 }
 function changed(content=true){
   if(content)edited=true;
@@ -61,7 +63,7 @@ function home(){
   $('tabs').innerHTML='';
   $('page').innerHTML=(data.damaged.length?'<h2>Fichas que no se pueden abrir</h2><p>Las demás están bien. No borré nada.</p>'+data.damaged.map((d,i)=>'<article><p>'+esc(d.id+' · '+d.why)+'</p>'+button('rescue','Versiones anteriores',i)+button('raw','Descargar como está',i)+'</article>').join(''):'')
     +(data.problems.length?'<p class="notice">'+esc(data.problems.join('\n'))+'</p>':'')
-    +'<h2>Guiones de lanzamiento</h2><div class="cards">'+data.examples.map((e,i)=>'<article><small>'+esc(labels[e.format])+'</small><h3>'+esc(e.title)+'</h3><p>'+esc(e.hypothesis)+'</p>'+button('example','Usar borrador',i,'primary')+'</article>').join('')+'</div><h2>Crear desde una plantilla</h2><div class="cards">'+data.templates.map((t,i)=>'<article><small>'+t.duracion_s.join('–')+' s</small><h3>'+esc(t.nombre)+'</h3><p>'+esc(t.promesa)+'</p>'+button('template','Elegir plantilla',i)+'</article>').join('')+'</div><h2>Abrir una ficha descargada</h2><label>Archivo ficha-aop.json<input type="file" id="file" accept=".json,application/json"></label>';
+    +'<h2>Guiones de lanzamiento</h2><div class="cards">'+data.examples.map((e,i)=>'<article><small>'+esc(labels[e.format])+'</small><h3>'+esc(e.title)+'</h3><p>'+esc(e.hypothesis)+'</p>'+button('example','Usar borrador',i,'primary')+'</article>').join('')+'</div><h2>Crear desde una plantilla</h2><div class="cards">'+data.templates.map((t,i)=>'<article><small>'+t.duracion_s.join('–')+' s</small><h3>'+esc(t.nombre)+'</h3><p>'+esc(t.promesa)+'</p>'+button('template','Elegir plantilla',i)+'</article>').join('')+'</div><h2>Abrir una ficha descargada</h2><label>Archivo ficha-aop.json<input type="file" id="file" accept=".json,application/json"></label><h2>Copias de seguridad</h2><p>Si te falta una ficha o recuperaste la copia equivocada, aquí están las copias de los últimos días.</p>'+button('shelf','Ver las copias');
 }
 function brief(){
   const t=template();
@@ -84,6 +86,11 @@ function range(s,item=p){
   return s.start===''||s.end===''||!w[a]||!w[b]||b<a||w[b].f<=w[a].i?null:{clip:s.clip,inicio:w[a].i,fin:w[b].f};
 }
 const heard=(s,item=p)=>s.kind==='voz'&&range(s,item)?words(s,item).slice(+s.start,+s.end+1).map(w=>w.t.trim()).join(' '):'';
+function recorded(s,i){
+  const said=heard(s);
+  return (words(s).length?'<p>Grabado · '+esc(said||'Tramo pendiente')+'</p>':'')
+    +(s.said&&s.said!==said?'<p class="notice">Antes decía · '+esc(s.said)+'</p>'+(said?button('accept','La frase de ahora es correcta',i):''):'');
+}
 function times(item=p){
   const spoken=item.scenes.reduce((n,s)=>n+(s.kind==='voz'?s.text.split(/\s+/).filter(Boolean).length:0),0)*60/WPM;
   const cuts=item.scenes.map(s=>range(s,item)),sum=cuts.reduce((n,r)=>n+(r?r.fin-r.inicio:0),0),left=cuts.filter(r=>!r).length,goal=known(item.duration),gap=sum-goal;
@@ -91,13 +98,12 @@ function times(item=p){
 }
 function montage(){
   const names=Object.keys(data.sources),takes=data.sources[p.source]||{};
-  return '<h2>Vincular tomas reales</h2><p>Elige las palabras inicial y final de cada toma y compara lo grabado con el guion. En una escena sin voz escribe los segundos.</p>'+field('source','Proyecto con tus tomas',['',...names])+button('sources','Buscar tomas nuevas')+(names.length?'':'<p class="notice">Aún no hay proyectos con videos.</p>')+p.scenes.map((s,i)=>{
-    const w=words(s),c=takes[s.clip],said=heard(s);
+  return '<h2>Vincular tomas reales</h2><p>Elige las palabras inicial y final de cada toma y compara lo grabado con el guion. En una escena sin voz escribe los segundos.</p>'+field('source','Proyecto con tus tomas',['',...names],p,{})+button('sources','Buscar tomas nuevas')+(names.length?'':'<p class="notice">Aún no hay proyectos con videos.</p>')+p.scenes.map((s,i)=>{
+    const w=words(s),c=takes[s.clip];
     const pick=(key,label)=>'<label>'+label+'<select data-key="'+key+'"><option value="">Elegir…</option>'+w.map((v,k)=>'<option value="'+k+'" '+(String(k)===s[key]?'selected':'')+'>'+v.i.toFixed(2)+' s · '+esc(v.t)+'</option>').join('')+'</select></label>';
     const take='<label>Toma<select data-key="clip"><option value="">Elegir…</option>'+[...new Set([...Object.keys(takes),s.clip])].filter(Boolean).map(n=>'<option value="'+esc(n)+'" '+(n===s.clip?'selected':'')+(takes[n]&&!takes[n].stop?'':' disabled')+'>'+esc(n+(takes[n]?takes[n].stop&&' · '+takes[n].stop:' · ya no está'))+'</option>').join('')+'</select></label>';
     const part=s.kind!=='voz'?'<div class="grid">'+field('from','Desde (s)','number',s)+field('to','Hasta (s)','number',s)+'</div><small data-length="'+esc(s.clip)+'"></small>':
-      (w.length?'<div class="grid">'+pick('start','Desde')+pick('end','Hasta')+'</div><p>Grabado · '+esc(said||'Tramo pendiente')+'</p>':c?.note?'<p class="notice">'+esc(c.note)+'</p>':'')
-      +(s.said&&s.said!==said?'<p class="notice">Antes decía · '+esc(s.said)+'</p>'+(said?button('accept','La frase de ahora es correcta',i):''):'');
+      (w.length?'<div class="grid">'+pick('start','Desde')+pick('end','Hasta')+'</div>':c?.note?'<p class="notice">'+esc(c.note)+'</p>':'')+'<div data-heard>'+recorded(s,i)+'</div>';
     return '<article data-scene="'+i+'"><h3>Escena '+(i+1)+'</h3><p>'+esc(s.text)+'</p><small>'+esc([s.shot,s.reason,s.sound].join(' · '))+'</small>'+field('kind','Voz',['voz','ambiente'],s)+take+part+'</article>';
   }).join('')+'<div id="checks"></div>'+button('doc','Descargar guion visual');
 }
@@ -123,7 +129,12 @@ function check(){
       if(JSON.stringify(here)!==JSON.stringify(Object.entries(r.clips))){
         const fresh=await ask('sources');
         if(old())return;
-        data.sources=fresh;return render();
+        data.sources=fresh;return redraw();
+      }
+      if(r.rev!==undefined&&!edited){ // otra ventana pudo guardar, aprobar o retirar
+        if(r.rev!==p.rev){if(approved())r.late=['En otra ventana se guardó otra versión de esta ficha.']}
+        else if(r.approval)data.approvals[p.id]=r.approval;
+        else delete data.approvals[p.id];
       }
       checked=r;$('checks').innerHTML=verdict();
       document.querySelectorAll('[data-length]').forEach(e=>{const d=r.lengths[e.dataset.length];e.textContent=d?'La toma dura '+d.toFixed(2)+' s':''});
@@ -151,6 +162,17 @@ function render(){
   $('page').innerHTML=[brief,script,shoot,montage,results][tab]();
   if(tab===3)check();
 }
+// Vuelve a dibujar sin quitarle el cursor a quien escribe o usa solo el teclado.
+function redraw(i){
+  const el=document.activeElement,d=el.dataset,at=el.selectionStart,box=el.closest('[data-scene],[data-window]');
+  const pick=x=>['scene','window','key','action','i','ready'].filter(k=>x[k]!==undefined).map(k=>'[data-'+k+'="'+CSS.escape(x[k])+'"]').join('');
+  render();
+  const what=pick({...d,...(i===undefined?{}:{i})});
+  if(!what)return;
+  const same=document.querySelector((box&&box!==el?pick(box.dataset)+' ':'')+what);
+  same?.focus({preventScroll:true});
+  if(at!=null)same?.setSelectionRange?.(at,at);
+}
 function download(name,text,type='application/json'){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));
   a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
@@ -168,7 +190,7 @@ async function ask(route,value){
   if(body!==undefined&&new Blob([body]).size>2e6)throw fail('La ficha es demasiado grande para guardarse. Descárgala y quita texto.');
   let res;
   try{res=await fetch(route,body===undefined?{}:{method:'POST',body})}
-  catch{throw fail('El taller no responde. Revisa que siga abierto en la terminal y no cierres esta página: lo que escribiste sigue aquí.')}
+  catch{throw fail('El taller no responde. Lo que escribiste sigue aquí. Si cerraste el taller, descarga tu ficha con el botón de abajo antes de cerrar esta página, ábrelo otra vez y usa «Abrir una ficha descargada».')}
   const answer=await res.json();
   if(!res.ok)throw fail(answer.error,answer);
   return answer;
@@ -176,10 +198,11 @@ async function ask(route,value){
 // Una operación a la vez. Si falla, lo escrito se queda en pantalla y la franja explica qué pasó.
 async function work(text,job,long){
   if(busy)return;
-  busy=true;$('main').inert=true;note=long?text:'';tell(text);menu();notice();
-  try{const r=await job();note='';return r}
+  busy=true;
+  try{$('main').inert=true;note=long?text:'';tell(text);menu();notice();const r=await job();note='';return r}
   catch(e){
-    note=e.message;tell(dirty?'Sin guardar':'');
+    note=e.message;idle('');
+    if(e.body?.store){data.store=e.body.store;note=''} // la base se dañó con la página abierta: ofrece las copias
     if('current' in (e.body||{}))clash=e.body;
     else if(tab===3&&p)check();
   }finally{busy=false;$('main').inert=false;menu();notice()}
@@ -187,7 +210,7 @@ async function work(text,job,long){
 function adopt(item,approval){
   const at=data.items.findIndex(x=>x===p||x.id===item.id);
   if(at<0)data.items.unshift(item);else data.items[at]=item;
-  p=item;snapshot=JSON.stringify(p);dirty=edited=false;clash=past=null;
+  p=item;snapshot=JSON.stringify(p);dirty=edited=false;clash=past=shelf=null;
   data.damaged=data.damaged.filter(d=>d.id!==p.id);
   if(approval)data.approvals[p.id]=approval;else delete data.approvals[p.id];
 }
@@ -201,31 +224,35 @@ async function approve(){
 }
 const plan=()=>work('Comprobando que nada haya cambiado…',async()=>{
   const r=await ask('export',{id:p.id,huella:approved().huella});
-  download('cortes-propuestos.json',JSON.stringify(r,null,2));tell('Cortes descargados');
+  download('cortes-propuestos.json',JSON.stringify(r,null,2));idle('Cortes descargados');
 },true);
 function notice(){
   const s=data.store,part=(title,text,buttons)=>'<section><strong>'+esc(title)+'</strong><p>'+esc(text)+'</p>'+buttons+'</section>';
-  let html=note&&!clash?part('',note,busy?'':button('dismiss','Entendido')):'';
-  if(s)html+=part('',s.text,(s.copies||[]).map((c,i)=>button('recover','Usar la copia del '+c.when.replace(/(....)(..)(..)-(..)(..)(..)/,'$3/$2/$1 $4:$5')+' · '+c.count+(c.count===1?' ficha':' fichas'),i)).join('')+(s.kind==='danada'||s.kind==='falta'?button('recover','Empezar sin fichas',-1):s.kind==='menos'?button('recover','Así está bien',-2):''));
+  const list=copies=>copies.map(c=>button('recover','Usar la '+(c.aside?'que se apartó el ':'copia del ')+c.when.replace(/(....)(..)(..)-(..)(..)(..)/,'$3/$2/$1 $4:$5')+' · '+c.count+(c.count===1?' ficha':' fichas'),c.file)).join('');
+  let html=note&&!clash?part('',note,busy?'':button('dismiss','Entendido')+(p&&dirty?button('backup','Descargar la mía'):'')):'';
+  if(s)html+=part('',s.text,list(s.copies||[])+(s.kind==='danada'||s.kind==='falta'?button('recover','Empezar sin fichas'):s.kind==='menos'?button('fine','Así está bien'):''));
+  if(shelf)html+=part('Copias de seguridad',shelf.length?'Cada una trae todas tus fichas como estaban en ese momento. Las de ahora se apartan y también aparecerán en esta lista.':'Todavía no hay copias. Se hace una al día cuando guardas.',list(shelf)+button('dismiss','Cerrar'));
   if(clash&&p)html+=part(dirty?'Esta ficha cambió en otra ventana':'La ficha guardada cambió',note+(dirty?' Si guardas la tuya encima, la otra queda en Versiones anteriores.':''),
     (dirty?button('apart','Guardar la mía como copia','','primary')+button('mine','Guardar la mía encima')+button('backup','Descargar la mía'):'')
     +(clash.current?button('theirs','Abrir la guardada','',dirty?'':'primary')+'<details><summary>Ver la guardada</summary><p>'+esc(documentText(clash.current))+'</p></details>':''));
   if(incoming)html+=part('Ya tienes esta ficha','Puedes abrir el archivo como una versión nueva de la que tienes, o como una ficha aparte. Nada se guarda hasta que pulses Guardar.',button('asnew','Abrir como versión nueva','','primary')+button('ascopy','Abrir como copia')+button('dismiss','Cancelar'));
   if(past)html+=part('Versiones anteriores',past.list.length?'Se conservan las últimas 40, las 10 aprobadas más recientes y las que marques.':'Todavía no hay. Cada vez que guardas, la versión que reemplazas queda aquí.',
-    past.list.map((v,i)=>'<p>'+esc('Revisión '+v.rev+' · reemplazada el '+when(v.when)+(v.pin===2?' · estuvo aprobada':'')+(v.item?' · '+(v.item.title||'Sin título'):' · '+v.why))+'</p>'+(v.item?button('restore','Abrir esta versión',i):button('rawold','Descargar como está',i))+button('keep',v.pin===1?'Dejar de conservar':'Conservar siempre',i)).join('')+button('dismiss','Cerrar'));
+    past.list.map((v,i)=>'<p>'+esc('Revisión '+v.rev+' · reemplazada el '+when(v.when)+(v.pin&2?' · estuvo aprobada':'')+(v.item?' · '+(v.item.title||'Sin título'):' · '+v.why))+'</p>'+(v.item?button('restore','Abrir esta versión',i):button('rawold','Descargar como está',i))+button('keep',v.pin&1?'Dejar de conservar':'Conservar siempre',i)).join('')+button('dismiss','Cerrar'));
   $('notice').innerHTML=html;
 }
-const history=(id,rev)=>work('',async()=>{past={id,rev,list:await ask('history/'+id)};tell(dirty?'Sin guardar':'')});
+const history=(id,rev)=>work('',async()=>{past={id,rev,list:await ask('history/'+id)};shelf=null;idle('')});
 async function switchTo(id){
   if(dirty&&!confirm('¿Descartar los cambios sin guardar?'))return menu();
   if(dirty)data.items=snapshot?data.items.map(x=>x===p?JSON.parse(snapshot):x):data.items.filter(x=>x!==p);
-  p=null;note='';clash=past=incoming=null;dirty=edited=false;tab=0;tell('');
+  const focus=document.activeElement===$('projects');
+  p=null;note='';clash=past=incoming=shelf=null;dirty=edited=false;tab=0;tell('');
   const next=data.items.find(x=>x.id===id);
   if(next){
     p=next;snapshot=JSON.stringify(p);
     await work('',async()=>{const r=await ask('item/'+id);adopt(r.item,r.approval);tell('')}); // la vigente, no la que se cargó al abrir la página
   }
   render();
+  if(focus)$('projects').focus();
 }
 const bring=file=>work('Abriendo…',async()=>{
   const r=await ask('import',await file.text());
@@ -241,27 +268,27 @@ $('page').oninput=e=>{
   const s=input.closest('[data-scene]'),w=input.closest('[data-window]');
   const target=s?p.scenes[s.dataset.scene]:w?p.results[w.dataset.window]:p;
   if(k==='source'&&p.scenes.some(x=>x.clip)&&!confirm('Al cambiar de proyecto se quitan las tomas elegidas. ¿Continuar?'))return render();
-  target[k]=input.dataset.number?parse(input.value):input.value;
-  if(input.dataset.number){const bad=wrong(target[k],input.dataset.number==='count');input.setAttribute('aria-invalid',!!bad);input.nextElementSibling.textContent=bad}
+  const whole=input.dataset.number==='count',before=target[k];
+  target[k]=input.dataset.number?parse(input.value,whole):input.value;
+  if(input.dataset.number){const bad=wrong(target[k],whole);input.setAttribute('aria-invalid',!!bad);input.nextElementSibling.textContent=bad}
   if(k==='format')p.scenes.forEach(x=>x.ready=false);
-  if(k==='source')p.scenes.forEach(x=>{x.clip=x.start=x.end=x.from=x.to=x.said=''});
-  if(k==='clip')target.start=target.end=target.from=target.to=target.said='';
+  if(k==='source')p.scenes.forEach(x=>{if(x.clip)x.clip=x.start=x.end=x.from=x.to=x.said=''});
+  if(k==='clip'&&before)target.start=target.end=target.from=target.to=target.said='';
   if(k==='start'||k==='end')target.said=heard(target);
   if(k==='shot')target.ready=false;
   changed(tab!==4&&k!=='date'&&k!=='distribution');
   if($('times'))$('times').textContent=times();
-  if(input.tagName==='SELECT'){
-    const all=()=>[...document.querySelectorAll('#page [data-key]')],at=all().indexOf(input);
-    render();all()[at]?.focus();
-  }else if(tab===3)check();
+  if(k==='start'||k==='end'){s.querySelector('[data-heard]').innerHTML=recorded(target,s.dataset.scene);check()} // sin redibujar la lista: se puede teclear en ella
+  else if(input.tagName==='SELECT')redraw();
+  else if(tab===3)check();
 };
 $('page').onchange=e=>{
-  if(e.target.id==='file'&&e.target.files[0])return bring(e.target.files[0]);
-  if(e.target.dataset.ready!==undefined){p.scenes[e.target.dataset.ready].ready=e.target.checked;changed();render()}
+  if(e.target.id==='file'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';return bring(f)} // vacío, para poder elegir el mismo otra vez
+  if(e.target.dataset.ready!==undefined){p.scenes[e.target.dataset.ready].ready=e.target.checked;changed();redraw()}
 };
 document.addEventListener('click',e=>{
   const {action,i}=e.target.dataset||{},n=Number(i);
-  if(!action||busy)return;
+  if(!action||busy||e.detail>1)return; // el segundo clic de un doble clic desharía el primero
   switch(action){
     case 'example':return create(data.examples[n].template,data.examples[n]);
     case 'template':return create(data.templates[n].id);
@@ -273,7 +300,7 @@ document.addEventListener('click',e=>{
     }
     case 'remove':if(!confirm('¿Quitar esta escena?'))return;p.scenes.splice(n,1);changed();break;
     case 'add':p.scenes.push(scene());changed();break;
-    case 'up':[p.scenes[n-1],p.scenes[n]]=[p.scenes[n],p.scenes[n-1]];changed();break;
+    case 'up':[p.scenes[n-1],p.scenes[n]]=[p.scenes[n],p.scenes[n-1]];changed();return redraw(n-1);
     case 'accept':p.scenes[n].said=heard(p.scenes[n]);changed();break;
     case 'print':return window.print();
     case 'doc':return download('guion-visual.txt',documentText(),'text/plain');
@@ -282,19 +309,21 @@ document.addEventListener('click',e=>{
     case 'rawold':return download('version-danada.txt',past.list[n].raw,'text/plain');
     case 'approve':return approve();
     case 'plan':return plan();
-    case 'revoke':return work('',async()=>{await ask('revoke',{id:p.id});delete data.approvals[p.id];tell('Aprobación retirada');render()});
-    case 'sources':return work('Buscando…',async()=>{data.sources=await ask('sources');tell(dirty?'Sin guardar':'');render()});
+    case 'revoke':return work('',async()=>{await ask('revoke',{id:p.id,huella:data.approvals[p.id].huella});delete data.approvals[p.id];idle('Aprobación retirada');render()});
+    case 'sources':return work('Buscando…',async()=>{data.sources=await ask('sources');idle('');render()});
     case 'history':return history(p.id);
     case 'rescue':return history(data.damaged[n].id,data.damaged[n].rev);
-    case 'keep':return work('',async()=>{await ask('keep',{id:past.id,n:past.list[n].n,keep:past.list[n].pin!==1});past.list=await ask('history/'+past.id);tell(dirty?'Sin guardar':'')});
+    case 'keep':return work('',async()=>{await ask('keep',{id:past.id,n:past.list[n].n,keep:!(past.list[n].pin&1)});past.list=await ask('history/'+past.id);idle('')});
     case 'restore':{
       if(dirty&&!confirm('¿Descartar los cambios sin guardar?'))return;
-      const old=p&&JSON.parse(snapshot);
-      if(p)data.items=data.items.map(x=>x===p?old:x);
+      const old=p&&snapshot?JSON.parse(snapshot):null; // null si esta ficha aún no se guarda
+      if(p)data.items=old?data.items.map(x=>x===p?old:x):data.items.filter(x=>x!==p);
       open({...past.list[n].item,rev:p?p.rev:past.rev},old);
       return tell('Versión anterior abierta. Guarda para recuperarla.');
     }
-    case 'dismiss':note='';past=incoming=null;return notice();
+    case 'dismiss':note='';past=incoming=shelf=null;return notice();
+    case 'shelf':return work('Buscando copias…',async()=>{shelf=await ask('copies');idle('')});
+    case 'fine':return work('',async()=>{await ask('recover',{copy:null,kind:data.store.kind});data.store=(await ask('data')).store;idle('')});
     case 'mine':p.rev=clash.rev;clash=null;return save();
     case 'apart':{
       const theirs=clash.current;
@@ -310,16 +339,19 @@ document.addEventListener('click',e=>{
     }
     case 'ascopy':open({...incoming.item,id:crypto.randomUUID(),title:incoming.item.title+' (copia)'});return tell('Abierta sin guardar');
     case 'recover':{
-      const copy=n===-2?null:n<0?'':data.store.copies[n].file;
-      if(copy!==null&&!confirm((copy?'Se usará esa copia.':'Empezarás sin fichas.')+' El archivo de ahora se aparta en la carpeta copias, no se borra. ¿Continuar?'))return;
-      if(dirty&&copy!==null)backup();
+      if(!confirm((i?'Se usará esa copia en lugar de todas tus fichas de ahora.':'Empezarás sin fichas.')+' Las de ahora se apartan en la carpeta copias, no se borran.'+(dirty?' Lo que estás escribiendo se queda en pantalla, sin guardar.':'')+' ¿Continuar?'))return;
       return work('Recuperando…',async()=>{
-        await ask('recover',{copy});const fresh=await ask('data');
-        if(copy===null){data.store=fresh.store;return tell('')}
-        data=fresh;p=null;clash=past=incoming=null;dirty=edited=false;tab=0;tell('Listo');render();
+        await ask('recover',{copy:i,kind:data.store?.kind||null});
+        data=await ask('data');clash=past=incoming=shelf=null;
+        if(dirty){ // sigue en pantalla; al guardar se compara con lo recuperado
+          const saved=data.items.find(x=>x.id===p.id);
+          snapshot=saved&&JSON.stringify(saved);edited=true;
+          data.items=saved?data.items.map(x=>x===saved?p:x):[p,...data.items];
+        }else{p=null;tab=0}
+        idle('Listo');render();
       });
     }
   }
-  render();
+  redraw();
 });
 ask('data').then(d=>{data=d;render()}).catch(e=>$('page').textContent=e.message); // arranque

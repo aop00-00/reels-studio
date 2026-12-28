@@ -27,7 +27,7 @@ TRACKING = {"rev", "version", "date", "distribution", "results", "real", "lesson
 # Toda escritura en reels debe ser INSERT OR REPLACE: es lo que activa el historial.
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS reels(id TEXT PRIMARY KEY, rev INTEGER, data TEXT)",
-    # fija: 0 rota, 1 no se borra, 2 estuvo aprobada
+    # fija suma 1 si no se borra y 2 si estuvo aprobada; con 0 rota
     """CREATE TABLE historial(n INTEGER PRIMARY KEY, id TEXT NOT NULL, rev INTEGER, data TEXT,
        cambiada TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), fija INTEGER NOT NULL DEFAULT 0)""",
     "CREATE INDEX historial_id ON historial(id, n)",
@@ -61,8 +61,8 @@ class Rechazo(Exception):
 
 def loads(text):
     def no(value):
-        raise ValueError(value)
-    return json.loads(text, parse_constant=no)
+        raise ValueError("trae un número imposible")
+    return json.loads(text, parse_constant=no, parse_int=lambda s: int(s) if len(s) < 300 else no(s))
 
 
 def digest(value):
@@ -140,19 +140,23 @@ def wrong(value, whole=False):
     if value in ("", None):
         return ""
     if type(value) not in (int, float) or not math.isfinite(value):
-        return "no puede ser negativo" if str(value).strip().startswith("-") else "escribe solo el número, por ejemplo " + ("1250" if whole else "12.5")
+        text = str(value).strip()
+        if whole and "." in text:  # 2.000 puede ser dos mil o dos: que lo diga el usuario
+            return "es un conteo: va sin puntos ni decimales"
+        return "no puede ser negativo" if text.startswith("-") else "escribe solo el número, por ejemplo " + ("1250" if whole else "12.5")
     if value < 0:
         return "no puede ser negativo"
     if value > 1e9:
         return "es demasiado grande"
-    return "es un conteo: va sin decimales" if whole and value != int(value) else ""
+    return "es un conteo: va sin puntos ni decimales" if whole and value != int(value) else ""
 
 
 def mistakes(item):
     """Números que el usuario puede corregir, todos de una vez."""
     found = [(name, wrong(item[k])) for k, name in NUMBERS.items()]
     found += [(f"{WINDOWS[i]} · {k}", wrong(v, METRICS.get(k, False))) for i, m in enumerate(item["results"]) for k, v in m.items()]
-    found += [(f"Escena {n} · {name}", wrong(s[k])) for n, s in enumerate(item["scenes"], 1) for k, name in (("from", "Desde"), ("to", "Hasta"))]
+    found += [(f"Escena {n} · {name}", wrong(s[k])) for n, s in enumerate(item["scenes"], 1) if s["kind"] == "ambiente"
+              for k, name in (("from", "Desde"), ("to", "Hasta"))]
     return [f"{name}: {why}" for name, why in found if why]
 
 
@@ -167,7 +171,8 @@ def base(db, write=False, create=False):
     try:
         con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield con
-        con.execute("COMMIT")
+        if write:  # al leer sobra, y en una base dañada fallaría después de haber rescatado lo legible
+            con.execute("COMMIT")
     finally:
         con.close()  # sin COMMIT, cerrar deshace todo
 
@@ -318,7 +323,7 @@ def history(db, key):
 def keep(db, key, n, on):
     """Marca una versión para que la rotación no la borre."""
     with base(db, True) as con:
-        con.execute("UPDATE historial SET fija=? WHERE id=? AND n=?", (1 if on else 0, key, n))
+        con.execute("UPDATE historial SET fija=(fija & 2) | ? WHERE id=? AND n=?", (1 if on else 0, key, n))
 
 
 # ---------- copias ----------
@@ -347,18 +352,26 @@ def saved(db, *kinds):
     return [f for f in files if not kinds or f.stem.split("-")[3] in kinds]
 
 
-def count(path):
-    """Cuántas fichas trae una copia; None si no se puede leer."""
+def aside(db):
+    """Las bases que se cambiaron al recuperar. Con su diario al lado no se abren: SQLite las modificaría."""
+    return [f for f in (db.parent / "copias").glob("apartada-????????-??????*.sqlite") if not f.with_name(f.name + "-journal").exists()]
+
+
+def count(path, whole=False):
+    """Cuántas fichas trae una copia; None si no se puede leer. Con whole la revisa entera."""
     try:
         with base(path) as con:
+            if whole and con.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
+                return None
             return con.execute("SELECT count(*) FROM reels").fetchone()[0]
     except sqlite3.DatabaseError:
         return None
 
 
 def copies(db):
-    """Las que sirven para recuperar, la más nueva primero."""
-    return [dict(file=f.name, when=f.name[4:19], count=n) for f in reversed(saved(db)) if (n := count(f))]
+    """Las que sirven para recuperar, la más nueva primero. Incluye las apartadas: recuperar tiene vuelta atrás."""
+    found = [(f.stem.split("-", 1)[1], f) for f in saved(db) + aside(db)]
+    return [dict(file=f.name, when=when[:15], aside=f.name.startswith("apartada"), count=n) for when, f in sorted(found, reverse=True) if (n := count(f, True))]
 
 
 def duplicate(source, target):
@@ -381,7 +394,13 @@ def duplicate(source, target):
 
 
 def copy(db, reason):
-    duplicate(db, free(folder(db), f"aop-{stamp()}-{reason}"))
+    target = free(folder(db), f"aop-{stamp()}-{reason}")
+    duplicate(db, target)
+    return target
+
+
+def age(f):
+    return abs(time.time() - time.mktime(time.strptime(f.name[4:19], "%Y%m%d-%H%M%S")))
 
 
 @alone
@@ -393,15 +412,17 @@ def guard(db):
         if have is not None and have < last:  # el taller no borra fichas: no pisar copias que traen más
             return dict(kind="menos", copies=copies(db), text=f"Aquí hay {have} fichas y tu última copia tiene {last}. "
                         "No reemplacé ninguna copia. Si te faltan fichas, recupéralas.")
-        files = saved(db)
-        if not have or files and abs(time.time() - time.mktime(time.strptime(files[-1].name[4:19], "%Y%m%d-%H%M%S"))) < EVERY:
+        if not have or any(age(f) < EVERY for f in saved(db)):
             return None
-        copy(db, "diaria")
+        made = copy(db, "diaria")
         daily = saved(db, "diaria")
-        stay = list({f.name[4:12]: f for f in daily}.values())[-DAYS:]
-        old = [f for f in folder(db).glob("parcial-*") if time.time() - f.stat().st_mtime > 86400]  # de un apagón
-        for f in old + [f for f in daily if f not in stay]:
-            f.unlink(missing_ok=True)
+        stay = [made, *list({f.name[4:12]: f for f in daily}.values())[-DAYS:]]  # la recién hecha, aunque el reloj se haya atrasado
+        for f in [f for f in daily if f not in stay] + list(folder(db).glob("parcial-*")):
+            try:
+                if f in daily or time.time() - f.stat().st_mtime > 86400:  # las parciales son de un apagón
+                    f.unlink()
+            except OSError:
+                pass  # en uso en Windows: se borrará en la próxima
     except (sqlite3.DatabaseError, OSError, ValueError) as e:
         return dict(kind="copia", text="No pude hacer la copia de seguridad. " + why(e))
 
@@ -416,7 +437,7 @@ def build(db):
 @alone
 def prepare(db):
     """Crea, revisa y actualiza la base. Devuelve None o {kind, text} si no se puede guardar. Nunca la reemplaza."""
-    damaged = dict(kind="danada", text="El archivo de fichas está dañado o vacío. No lo toqué. Elige una copia para recuperarlas; "
+    damaged = dict(kind="danada", text="El archivo de fichas está dañado o vacío, o no se puede leer. No lo toqué. Elige una copia para recuperarlas; "
                    "si todavía puedes abrir alguna más nueva que la copia, descárgala antes.")
     try:
         db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -424,14 +445,15 @@ def prepare(db):
         if not db.exists() and ready.exists():
             os.replace(ready, db)  # se apagó justo al recuperar: ya estaba completa
         if not db.exists():
-            if copies(db):
-                return dict(kind="falta", text="No encuentro tus fichas, pero hay copias guardadas. Elige una para recuperarlas.")
+            if saved(db) or aside(db):
+                return dict(kind="falta", text="No encuentro tus fichas, pero hay copias guardadas. Elige una para recuperarlas." if copies(db) else
+                            "No encuentro tus fichas, y las copias que hay en la carpeta copias no se pueden leer. No las toqué.")
             build(db)
             return None
         with base(db) as con:
             tables = {x for x, in con.execute("SELECT name FROM sqlite_master")}
             version = con.execute("PRAGMA user_version").fetchone()[0]
-            fine = con.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+            fine = con.execute("PRAGMA integrity_check(1)").fetchone()[0] == "ok"
         if version > VERSION:
             return dict(kind="nueva", text="Tus fichas ya se abrieron con una versión más nueva del taller. Actualiza este programa. No cambié nada.")
         if not fine or "reels" not in tables:
@@ -443,7 +465,7 @@ def prepare(db):
                     for s in SCHEMA:
                         con.execute(s)
     except (sqlite3.DatabaseError, OSError) as e:
-        return damaged if broken(e) else dict(kind="espera", text="Tus fichas están intactas, pero por ahora no puedo guardar. " + why(e))
+        return damaged if broken(e) or "disk I/O" in str(e) else dict(kind="espera", text="No cambié tus fichas, pero por ahora no puedo guardar. " + why(e))
 
 
 @alone
@@ -451,35 +473,44 @@ def recover(db, name):
     """Pone una copia, o una base vacía si name es '', en lugar de la actual. La actual se aparta en copias/, no se borra.
     Con name None no cambia nada: el usuario revisó y así está bien."""
     if name and name not in {c["file"] for c in copies(db)}:
-        raise Rechazo("Esa copia ya no está.")
+        raise Rechazo("Esa copia ya no está o no se puede leer. Elige otra.")
     place = folder(db)
     try:
         if name is not None:
             swap(db, place, name)
-        for f in saved(db, "diaria"):  # las de hoy podrían traer más fichas: que la rotación no las borre
-            if f.name[4:12] == time.strftime("%Y%m%d"):
+    except (sqlite3.DatabaseError, OSError) as e:
+        raise Rechazo(why(e), 503) from None
+    try:
+        for f in saved(db, "diaria", "revisada"):  # las de hoy podrían traer más fichas: que la rotación no las borre
+            if f.name[4:12] >= time.strftime("%Y%m%d"):
                 os.replace(f, free(place, f.name[:20] + "anterior"))
         copy(db, "revisada")
     except (sqlite3.DatabaseError, OSError) as e:
-        raise Rechazo(why(e), 503) from None
+        if name is None:  # si no, las fichas ya están en su lugar: guard volverá a intentar la copia y avisará
+            raise Rechazo(why(e), 503) from None
 
 
 def swap(db, place, name):
     work, ready = free(place, f"parcial-{os.getpid()}-{time.monotonic_ns()}"), db.with_name(db.name + ".lista")
-    if name:
-        duplicate(place / name, work)
-    build(work)
-    os.replace(work, ready)  # con este nombre ya está completa
-    aside, moved = free(place, f"apartada-{stamp()}"), []
+    try:
+        if name:
+            duplicate(place / name, work)
+        build(work)
+        with base(work, True) as con:  # que ninguna ventana abierta confunda estas revisiones con las que ya vio
+            con.execute("UPDATE reels SET rev = coalesce(rev, 0) + 1000")
+        os.replace(work, ready)  # con este nombre ya está completa
+    finally:
+        work.unlink(missing_ok=True)
+    old, moved = free(place, f"apartada-{stamp()}"), []
     try:
         # juntas: sin su -journal SQLite no podría repararla, y junto a otra base la mezclaría
         for end in ("-journal", "-wal", "-shm", ""):
-            if (old := db.with_name(db.name + end)).exists():
-                os.replace(old, aside.with_name(aside.name + end))
+            if (part := db.with_name(db.name + end)).exists():
+                os.replace(part, old.with_name(old.name + end))
                 moved.append(end)
         os.replace(ready, db)
     except OSError:
         for end in moved:
-            os.replace(aside.with_name(aside.name + end), db.with_name(db.name + end))
+            os.replace(old.with_name(old.name + end), db.with_name(db.name + end))
         ready.unlink(missing_ok=True)
         raise Rechazo("No pude cambiar el archivo. Cierra las otras ventanas del taller y vuelve a intentarlo. No cambié nada.", 503) from None

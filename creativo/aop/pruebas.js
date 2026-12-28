@@ -42,8 +42,10 @@ checked.late=['a: ya no está'];assert.ok(!verdict().includes('data-action="plan
 checked.late=[];changed(false);assert.ok(verdict().includes('data-action="plan"'));
 changed();assert.ok(!verdict().includes('data-action="plan"'));
 // números
-assert.deepEqual(['4','4.5','1,250','1,250.5',' 7 ',''].map(parse),[4,4.5,1250,1250.5,7,'']);
-assert.deepEqual(['-4','4e','12,5','1e3'].map(parse),['-4','4e','12,5','1e3']);
+assert.deepEqual(['4','4.5','1,250','1,250.5',' 7 ',''].map(v=>parse(v)),[4,4.5,1250,1250.5,7,'']);
+assert.deepEqual(['-4','4e','12,5','1e3','0,500'].map(v=>parse(v)),['-4','4e','12,5','1e3','0,500']);
+assert.deepEqual(['2.000','1,250','2000'].map(v=>parse(v,true)),['2.000',1250,2000]); // con punto no se adivina
+assert.ok(wrong('2.000',true).includes('sin puntos'));
 assert.deepEqual([wrong(0,true),wrong('',true),wrong(4.5,false)],['','','']);
 assert.ok(wrong('-4',true)&&wrong(4.5,true)&&wrong('4e',false)&&wrong(2e9,true));
 assert.equal(ratios({Alcance:100,Guardados:3})[0],3);
@@ -51,6 +53,8 @@ assert.equal(ratios({Alcance:0,Guardados:3})[0],null);
 assert.equal(ratios({Alcance:100})[0],null);
 assert.equal(ratios({Alcance:100,Guardados:0})[0],0);
 assert.equal(ratios({Alcance:100,Guardados:'4e'})[0],null);
+data.items=Array.from({length:5},(_,i)=>({...p,results:[{Alcance:100,Guardados:i},{},{}]}));
+assert.ok(results().includes('5/6 comparables'));
 data.items=Array.from({length:6},(_,i)=>({...p,results:[{Alcance:100,Guardados:i},{},{}]}));
 assert.ok(results().includes('mediana 2.50%'));
 `,context);

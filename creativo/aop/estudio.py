@@ -17,6 +17,7 @@ ROOT = HERE.parents[1]
 PILLARS = ["tecnologia", "fitness", "habitos", "wellness", "mejora_personal", "vida"]
 FORMATS = {"vertical", "horizontal"}
 LIMIT = 2000000
+RESCUE = ("danada", "falta", "menos")  # cuando el taller ofrece las copias por su cuenta
 
 
 # ---------- plantillas y ejemplos ----------
@@ -113,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             status, value = e.code, e.datos
         except (sqlite3.Error, OSError) as e:
             status, value = 503, dict(error=fichas.why(e))
-        except (KeyError, ValueError, TypeError, AttributeError, RecursionError):
+        except (KeyError, ValueError, TypeError, AttributeError, RecursionError, ArithmeticError):
             status, value = 400, dict(error="No entendí la petición. Descarga tu ficha y recarga la página.")
         try:
             self.send(status, value)
@@ -128,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(self.data)
         if route == "sources" and not key:
             return self.answer(lambda: material.sources(self.server.root))
+        if route == "copies" and not key:
+            return self.answer(lambda: fichas.copies(self.server.db))
         if route == "item" and key:
             return self.answer(lambda: self.item(key))
         if route == "history" and key:
@@ -144,13 +147,14 @@ class Handler(BaseHTTPRequestHandler):
             items, damaged, approvals, renew = fichas.projects(db)
         except (sqlite3.DatabaseError, OSError):
             items, damaged, approvals, renew = [], [], {}, []
-        if store:
-            store.update(blocked=True, copies=fichas.copies(db) if store["kind"] in ("falta", "danada") else [])
         templates, bad = catalog()
         drafts, worse = examples(templates)
         return dict(templates=templates, examples=drafts, problems=bad + worse, items=items, damaged=damaged, approvals=approvals, renew=renew,
-                    store=store or fichas.guard(db), sources=material.sources(self.server.root), pillars=PILLARS, metrics=fichas.METRICS,
+                    store=self.offer(store) if store else fichas.guard(db), sources=material.sources(self.server.root), pillars=PILLARS, metrics=fichas.METRICS,
                     windows=fichas.WINDOWS, cover=(ROOT / "scripts/portada.py").is_file())
+
+    def offer(self, store):
+        return dict(store, copies=fichas.copies(self.server.db)) if store["kind"] in RESCUE else store
 
     def item(self, key):
         with fichas.base(self.server.db) as con:
@@ -160,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         size = self.headers.get("Content-Length", "")
         if not self.allowed() or self.headers.get("Origin") != "http://" + self.server.host:
             return self.send(403, dict(error="Origen incorrecto"))
-        if not size.isdigit() or not 0 < int(size) <= LIMIT:
+        if not size.isdigit() or int(size) > LIMIT:
             return self.send(413, dict(error="La ficha es demasiado grande para guardarse."))
         body = self.rfile.read(int(size))
         self.answer(lambda: self.act(self.path[len(self.server.prefix):], body))
@@ -173,9 +177,9 @@ class Handler(BaseHTTPRequestHandler):
         if route == "review":
             return self.check(fichas.upgrade(d))
         if route == "recover":
-            return fichas.recover(db, d["copy"])
+            return self.recover(d["copy"], d["kind"])
         if store := fichas.prepare(db):
-            raise Rechazo(store["text"], 503)
+            raise Rechazo(store["text"], 503, **dict(store=self.offer(store)) if store["kind"] in RESCUE else {})
         if route == "save":
             item, approval = fichas.save(db, d)
             return dict(item=item, approval=approval, store=fichas.guard(db))
@@ -184,21 +188,33 @@ class Handler(BaseHTTPRequestHandler):
         if route == "export":
             return material.export(db, root, d["id"], d["huella"])
         if route == "revoke":
-            return material.revoke(db, d["id"])
+            return material.revoke(db, d["id"], d["huella"])
         if route == "keep":
             return fichas.keep(db, d["id"], d["n"], d["keep"])
         raise Rechazo("Ruta desconocida", 404)
 
+    def recover(self, copy, seen):
+        """seen: el problema que mostraba la ventana. Si ya no es ese, otra lo resolvió y recuperar quitaría lo que se guardó después."""
+        db = self.server.db
+        with fichas.LOCK:
+            blocked = fichas.prepare(db)
+            now = (blocked or fichas.guard(db) or {}).get("kind")
+            if blocked and now not in RESCUE:
+                raise Rechazo(blocked["text"], 503)
+            if (now if now in RESCUE else None) != (seen if seen in RESCUE else None):
+                raise Rechazo("Tus fichas ya no están como se ven aquí; quizá se recuperaron en otra ventana. No cambié nada. Recarga la página.", 409)
+            return fichas.recover(db, copy)
+
     def check(self, item):
-        """Lo que falta para aprobar y, si ya está aprobada, qué toma cambió."""
+        """Lo que falta para aprobar y cómo está ahora la ficha guardada: otra ventana pudo cambiarla."""
         r = material.review(item, self.server.root)
+        r = {k: r[k] for k in ("errors", "notes", "clips", "lengths")}
         try:
             with fichas.base(self.server.db) as con:
-                done = fichas.get(con, item["id"])[1]
+                saved, done = fichas.get(con, item["id"])
         except (Rechazo, sqlite3.Error):
-            done = None
-        late = material.glance(done, self.server.root) if done else []
-        return dict({k: r[k] for k in ("errors", "notes", "clips", "lengths")}, late=late)
+            return dict(r, late=[])
+        return dict(r, rev=saved["rev"], approval=done, late=material.glance(done, self.server.root) if done else [])
 
     def bring(self, body):
         try:

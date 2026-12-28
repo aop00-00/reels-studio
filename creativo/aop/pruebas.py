@@ -176,11 +176,24 @@ class Fichas(Base):
             self.db.write_bytes(content)
             self.assertEqual(fichas.prepare(self.db)["kind"], kind)
             self.assertEqual(self.db.read_bytes(), content)  # nunca la toca
-        self.db.write_bytes(page)
-        self.assertGreater(len(fichas.projects(self.db)[0]), 50)  # lo que se lee, se sigue viendo
+        for at in range(4096 * 9, len(good) - 4096, 4096 * 5):  # lo que se lee, se sigue viendo
+            self.db.write_bytes(good[:at] + bytes(4096) + good[at + 4096:])
+            self.assertGreaterEqual(len(fichas.projects(self.db)[0]), 45)
         self.db.unlink()
         self.assertEqual(fichas.prepare(self.db)["kind"], "falta")
+        (self.db.parent / "copias" / fichas.copies(self.db)[0]["file"]).write_bytes(b"tampoco se lee")
+        self.assertIn("no se pueden leer", fichas.prepare(self.db)["text"])
         self.assertFalse(self.db.exists())
+
+    def test_indice_danado(self):
+        fichas.prepare(self.db)
+        for n in range(6):
+            fichas.save(self.db, sheet(id=f"ficha{n}"))
+        page = query(self.db, "SELECT rootpage FROM sqlite_master WHERE name='sqlite_autoindex_reels_1'")[0][0]
+        raw, at = bytearray(self.db.read_bytes()), (page - 1) * 4096
+        raw[at:at + 4096] = raw[at:at + 4096].replace(b"ficha3", b"fichaX")
+        self.db.write_bytes(raw)
+        self.assertEqual(fichas.prepare(self.db)["kind"], "danada")
 
     def test_recuperar(self):
         """Con el diario pendiente de la base vieja al lado: SQLite lo aplicaría sobre la copia y mezclaría los datos."""
@@ -188,14 +201,17 @@ class Fichas(Base):
         for n in range(40):
             fichas.save(self.db, sheet(id=f"k{n}", idea="copia " * 700))
         fichas.copy(self.db, "diaria")
-        rows, name = query(self.db), fichas.copies(self.db)[0]["file"]
+        rows, name = query(self.db, "SELECT id, data FROM reels ORDER BY id"), fichas.copies(self.db)[0]["file"]
+        for n in range(40):
+            fichas.save(self.db, sheet(id=f"k{n}", rev=1, idea="nueva " * 700))
+        same = lambda: self.assertEqual(query(self.db, "SELECT id, data FROM reels ORDER BY id"), rows)
         code = ("import os, sqlite3, sys; con = sqlite3.connect(sys.argv[1], isolation_level=None); con.execute('PRAGMA cache_size=5')\n"
-                "con.execute('BEGIN IMMEDIATE'); con.execute(\"UPDATE reels SET data = replace(data, 'copia', 'mezcla')\"); os._exit(1)")
+                "con.execute('BEGIN IMMEDIATE'); con.execute(\"UPDATE reels SET data = replace(data, 'nueva', 'mezcla')\"); os._exit(1)")
         subprocess.run([sys.executable, "-c", code, str(self.db)])
         self.assertTrue(self.db.with_name("aop.sqlite-journal").exists())
         fichas.recover(self.db, name)
-        self.assertEqual(query(self.db), rows)
-        self.assertTrue(list((self.db.parent / "copias").glob("apartada-*.sqlite")))
+        same()
+        self.assertTrue(list((self.db.parent / "copias").glob("apartada-*.sqlite-journal")))
         self.assertTrue(list((self.db.parent / "copias").glob("*-anterior*.sqlite")))  # la de hoy ya no rota
         self.assertIsNone(fichas.prepare(self.db))
         self.assertIsNone(fichas.guard(self.db))
@@ -203,8 +219,38 @@ class Fichas(Base):
         fichas.recover(self.db, "")
         self.assertEqual(query(self.db), [])
         self.assertIsNone(fichas.guard(self.db))  # empezar de cero fue decisión del usuario
+        fichas.recover(self.db, next(c["file"] for c in fichas.copies(self.db) if c["aside"]))  # y tiene vuelta atrás
+        same()
+
+    def test_recuperar_no_repite_revisiones(self):
+        """Otra ventana sigue mostrando la revisión 2 de antes; la 2 de después sería otro guion."""
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet())
+        fichas.copy(self.db, "diaria")
+        seen, _ = fichas.save(self.db, {**x, "idea": "lo que ve la otra ventana"})
         fichas.recover(self.db, fichas.copies(self.db)[0]["file"])
-        self.assertEqual(query(self.db), rows)
+        now = fichas.projects(self.db)[0][0]
+        fichas.save(self.db, {**now, "idea": "otra"})
+        self.refuse("Otra ventana", fichas.save, self.db, {**seen, "idea": "encima"}, code=409)
+        self.refuse("Otra ventana", material.approve, self.db, self.root, "f1", seen["rev"], code=409)
+
+    def test_recuperar_sin_espacio_para_la_copia(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet())
+        fichas.copy(self.db, "original")
+        self.db.write_bytes(b"x" * 9000)
+        with mock.patch.object(fichas, "copy", side_effect=OSError(28, "No space left on device")):
+            fichas.recover(self.db, fichas.copies(self.db)[0]["file"])  # ya se recuperó: no decir que falló
+            self.refuse("No hay espacio", fichas.recover, self.db, None, code=503)
+        self.assertEqual(len(fichas.projects(self.db)[0]), 1)
+
+    def test_apagon_al_recuperar(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet())
+        fichas.copy(self.db, "diaria")
+        os.replace(self.db, self.db.with_name("aop.sqlite.lista"))
+        self.assertIsNone(fichas.prepare(self.db))
+        self.assertEqual(len(fichas.projects(self.db)[0]), 1)
 
     def test_recuperar_ocupada(self):
         fichas.prepare(self.db)
@@ -212,15 +258,15 @@ class Fichas(Base):
         fichas.copy(self.db, "diaria")
         fichas.save(self.db, sheet(rev=1, idea="nueva"))
         rows, real = query(self.db), os.replace
-
-        def busy(a, b):  # así responde Windows si otra ventana la tiene abierta
-            if Path(a) == self.db:
-                raise PermissionError(13, "en uso")
-            real(a, b)
-        with mock.patch.object(fichas.os, "replace", busy):
-            self.refuse("No cambié nada", fichas.recover, self.db, fichas.copies(self.db)[0]["file"], code=503)
-        self.assertEqual(query(self.db), rows)
-        self.assertFalse(self.db.with_name("aop.sqlite.lista").exists())
+        for stuck in (self.db, self.db.with_name("aop.sqlite.lista")):
+            def busy(a, b):  # así responde Windows si otra ventana la tiene abierta
+                if Path(a) == stuck:
+                    raise PermissionError(13, "en uso")
+                real(a, b)
+            with mock.patch.object(fichas.os, "replace", busy):
+                self.refuse("No cambié nada", fichas.recover, self.db, fichas.copies(self.db)[0]["file"], code=503)
+            self.assertEqual(query(self.db), rows)
+            self.assertFalse(self.db.with_name("aop.sqlite.lista").exists())
 
     def test_copias(self):
         fichas.prepare(self.db)
@@ -244,6 +290,37 @@ class Fichas(Base):
             self.assertEqual([f.name for f in fichas.saved(self.db)], names)
             fichas.recover(self.db, None)
             self.assertIsNone(fichas.guard(self.db))
+
+    def test_copias_reloj_atrasado(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet())
+        for d in range(1, 8):
+            shutil.copy(self.db, fichas.folder(self.db) / f"aop-209901{d:02}-120000-diaria.sqlite")
+        self.assertIsNone(fichas.guard(self.db))
+        self.assertIn(time.strftime("aop-%Y%m%d"), [f.name[:12] for f in fichas.saved(self.db)])
+        fichas.recover(self.db, None)
+        self.assertEqual([f.name for f in fichas.saved(self.db, "diaria", "revisada") if f.name[4:8] == "2099"], [])
+
+    def test_copias_con_problemas(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet())
+        with mock.patch.object(fichas, "duplicate", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(fichas.guard(self.db)["kind"], "copia")
+        real = fichas.sqlite3.connect
+
+        class Empty(sqlite3.Connection):
+            def backup(self, target, **k):  # una copia que sale mal no llega a tener nombre de copia
+                target.execute("CREATE TABLE reels(id TEXT PRIMARY KEY, rev INTEGER, data TEXT)")
+                target.commit()
+        with mock.patch.object(fichas.sqlite3, "connect", lambda *a, **k: real(*a, factory=Empty, **k)):
+            self.assertEqual(fichas.guard(self.db)["kind"], "copia")
+        self.assertEqual(list(fichas.folder(self.db).iterdir()), [])
+        shutil.copy(self.db, fichas.folder(self.db) / "aop-20200101-120000-diaria.sqlite")
+        for d in range(2, 10):
+            shutil.copy(self.db, fichas.folder(self.db) / f"aop-202001{d:02}-120000-diaria.sqlite")
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "en uso")):
+            with mock.patch.object(fichas, "duplicate", lambda a, b: shutil.copy(a, b)):
+                self.assertIsNone(fichas.guard(self.db))  # la copia sí se hizo: no alarmar
 
     def test_copiar_mientras_guardan(self):
         fichas.prepare(self.db)
@@ -272,6 +349,11 @@ class Fichas(Base):
         back, _ = fichas.save(self.db, {**fichas.history(self.db, "v1")[3]["item"], "rev": x["rev"]})
         self.assertEqual(back["rev"], x["rev"] + 1)  # recuperar crea una revisión nueva
         self.assertEqual(fichas.history(self.db, "v1")[0]["item"]["idea"], "b44")
+        n = fichas.history(self.db, "v1")[0]["n"]
+        query(self.db, "UPDATE historial SET fija=2 WHERE n=?", n)
+        for on, pin in ((True, 3), (False, 2)):  # conservar y soltar no borra que estuvo aprobada
+            fichas.keep(self.db, "v1", n, on)
+            self.assertEqual(fichas.history(self.db, "v1")[0]["pin"], pin)
         # lo que guarde una copia vieja del programa también queda en el historial
         query(self.db, "INSERT OR REPLACE INTO reels VALUES ('v1', 200, ?)", json.dumps(old(rev=200)))
         self.assertEqual(fichas.history(self.db, "v1")[0]["rev"], back["rev"])
@@ -298,12 +380,13 @@ class Fichas(Base):
     def test_ficha_danada(self):
         self.before(old())
         for key, data in (("a", "{roto"), ("b", "[]"), ("c", '{"version": 7}'), ("d", '{"version": 1, "scenes": 5}'), ("e", '{"version":1,"scenes":[{"text":8}]}'),
-                          ("f", '{"version": 1}'), ("g", None), ("h", '{"version":1,"results":[{"Alcance":1e999},{},{}]}')):
+                          ("f", '{"version": 1}'), ("g", None), ("h", '{"version":1,"results":[{"Alcance":1e999},{},{}]}'),
+                          ("i", '{"version":1,"real":1' + "0" * 400 + "}")):
             query(self.db, "INSERT INTO reels VALUES (?,1,?)", key, data)
         fichas.prepare(self.db)
         items, damaged, _, _ = fichas.projects(self.db)
         self.assertEqual(sorted(x["id"] for x in items), ["f", "v1"])
-        self.assertEqual(sorted(x["id"] for x in damaged), ["a", "b", "c", "d", "e", "g", "h"])
+        self.assertEqual(sorted(x["id"] for x in damaged), ["a", "b", "c", "d", "e", "g", "h", "i"])
         x, _ = fichas.save(self.db, sheet(id="a", rev=1))  # guardar encima deja la ilegible en el historial
         self.assertEqual(fichas.history(self.db, "a")[0]["raw"], "{roto")
         self.assertEqual(fichas.history(self.db, "a")[0]["pin"], 1)
@@ -312,7 +395,7 @@ class Fichas(Base):
         fichas.prepare(self.db)
         fichas.save(self.db, dict(id="vacia", rev=0, version=2))
         save = lambda **k: fichas.save(self.db, sheet(id="n" + str(len(query(self.db))), **k))
-        for value, text in ((-4, "no puede ser negativo"), ("-4", "no puede ser negativo"), (250.5, "es un conteo"), ("4e", "escribe solo el número"), (1e12, "es demasiado grande")):
+        for value, text in ((-4, "no puede ser negativo"), ("-4", "no puede ser negativo"), (250.5, "es un conteo"), ("2.000", "es un conteo"), ("4e", "escribe solo el número"), (1e12, "es demasiado grande")):
             self.refuse("24 h · Guardados: " + text, save, results=[{"Guardados": value}, {}, {}])
         for value in (True, [1], {"a": 1}, float("inf"), float("nan")):
             self.refuse("los resultados no se pueden leer", save, results=[{"Guardados": value}, {}, {}])
@@ -320,6 +403,8 @@ class Fichas(Base):
         x, _ = save(results=[{"Promedio visto (s)": 4.5, "Guardados": 0, "Alcance": "", "Otra": 1.5}, {}, {}], real=12.5, duration="")
         self.assertEqual(x["results"][0], {"Promedio visto (s)": 4.5, "Guardados": 0, "Alcance": "", "Otra": 1.5})  # vacío no es cero
         self.refuse("identificador", fichas.save, self.db, sheet(id="../x"))
+        self.refuse("Escena 1 · Desde", save, scenes=[quiet("0:04", 6)])
+        save(scenes=[quiet("0:04", 6, kind="voz")])  # ya no hay campo donde corregirlo: no estorba
 
 
 class Catalogo(unittest.TestCase):
@@ -353,6 +438,24 @@ class Catalogo(unittest.TestCase):
             self.assertIn("«software»", bad[0])
             (Path(temp) / "plantillas.json").write_text("{roto")
             self.assertEqual(app.catalog()[0], [])
+
+    def test_catalogo_cada_regla(self):
+        def look(change, name="plantillas"):
+            data = {k: json.loads((app.ROOT / f"creativo/aop/{k}.json").read_text(encoding="utf-8")) for k in ("plantillas", "ejemplos")}
+            change(data[name])
+            with tempfile.TemporaryDirectory() as temp, mock.patch.object(app, "HERE", Path(temp)):
+                for k, v in data.items():
+                    (Path(temp) / f"{k}.json").write_text(json.dumps(v))
+                good, bad = app.catalog()
+                drafts, worse = app.examples(good)
+                return len(good), len(drafts), len(bad + worse)
+        first = lambda **k: lambda d: d.get("plantillas", d.get("ejemplos"))[0].update(k)
+        self.assertEqual(look(lambda d: d.update(version=2))[0], 0)
+        for change in (first(id="journey"), first(duracion_s=[45, 28]), first(formatos=["cuadrado"]), first(pilares=["otro"]), first(nombre=7), first(requiere="x"),
+                       lambda d: d["plantillas"][0]["beats"].pop()):
+            self.assertEqual(look(change)[0], 4)
+        for change in (first(title=""), first(duration=0), first(pillar="otro"), first(format="cuadrado"), first(scenes=[]), first(scenes=[dict(text=7)])):
+            self.assertEqual(look(change, "ejemplos"), (5, 2, 1))
 
 
 class Tomas(Base):
@@ -390,6 +493,8 @@ class Tomas(Base):
 
     def test_cambia_el_material(self):
         path = self.film()
+        with path.open("ab") as f:
+            f.write(bytes(2 << 20))  # más de una parte: la huella es del archivo completo
         _, done = self.approve(speech(0, 2))
         good, clean = path.read_bytes(), json.loads(json.dumps(WORDS))
         flipped = bytearray(good)
@@ -399,8 +504,9 @@ class Tomas(Base):
         def swap(content):
             path.write_bytes(content)
             os.utime(path, ns=(date, date))
-        swap(flipped)  # mismo tamaño y misma fecha
-        self.refuse("el video no es el mismo", self.export, done, code=422)
+        for content in (flipped, good[:-1] + b"x"):  # mismo tamaño y misma fecha
+            swap(content)
+            self.refuse("el video no es el mismo", self.export, done, code=422)
         for bad in (b"", good[:len(good) // 2], video("otra.mp4", "-vf", "hue=s=0").read_bytes()):
             path.write_bytes(bad)
             self.refuse("el video no es el mismo", self.export, done)
@@ -437,7 +543,7 @@ class Tomas(Base):
         done = material.approve(self.db, self.root, "f1", 2)
 
         def undo(p):
-            material.revoke(self.db, "f1")
+            material.revoke(self.db, "f1", done["huella"])
             return real(p)
         with mock.patch.object(material, "media_hash", undo):
             self.refuse("ya no está aprobado", self.export, done, code=409)
@@ -450,18 +556,27 @@ class Tomas(Base):
             self.assertEqual(approval, done)  # anotar resultados no retira la aprobación
             self.export(done)
         first = item
-        for k in (dict(title="Otro"), dict(format="horizontal"), dict(permissions="Falta firma"), dict(duration=30), dict(scenes=[speech(0, 1, sound="mar")])):
+        for k in (dict(title="Otro"), dict(format="horizontal"), dict(permissions="Falta firma"), dict(duration=30), dict(cover="x"), dict(coverShot="x"), dict(source="otro"),
+                  *(dict(scenes=[speech(0, 1, **{x: "Otra"})]) for x in ("text", "shot", "reason", "sound"))):
             item, approval = fichas.save(self.db, {**item, **k})
             self.assertIsNone(approval)
             self.refuse("ya no está aprobado", self.export, done, code=409)
             item, approval = fichas.save(self.db, {**first, "rev": item["rev"]})
             self.assertIsNone(approval)  # volver al texto anterior no revive la aprobación
+            self.refuse("ya no está aprobado", self.export, done, code=409)
             done = material.approve(self.db, self.root, "f1", item["rev"])
         fichas.save(self.db, {**item, "title": "Nueva"})
         again = material.approve(self.db, self.root, "f1", item["rev"] + 1)
         self.refuse("versión distinta", self.export, done, code=409)
+        self.refuse("No retiré nada", material.revoke, self.db, "f1", done["huella"], code=409)
         self.export(again)
-        self.assertEqual(fichas.history(self.db, "f1")[0]["pin"], 2)
+        self.assertEqual(sum(v["pin"] == 2 for v in fichas.history(self.db, "f1")), 10)  # las 10 aprobadas más recientes
+        item = fichas.projects(self.db)[0][0]
+        query(self.db, "INSERT OR REPLACE INTO reels VALUES ('f1', ?, ?)", item["rev"], json.dumps({**item, "title": "Por fuera"}))
+        self.refuse("ya no está aprobado", self.export, again, code=409)
+        fichas.save(self.db, item)
+        material.revoke(self.db, "f1", material.approve(self.db, self.root, "f1", item["rev"] + 1)["huella"])
+        self.assertEqual(fichas.projects(self.db)[2], {})
 
     def test_v1_se_comprueba_otra_vez(self):
         self.film()
@@ -480,6 +595,26 @@ class Tomas(Base):
             errors, _, _ = self.problems(speech(0, 1))
             self.assertIn("Escena 1 · toma.mp4", errors)
             self.assertIn(text, errors)
+        for name in ("rapido.mp4", "toma.mp4"):  # copia interrumpida: tamaño e índice completos, y ceros en vez de imagen
+            raw = bytearray(video(name).read_bytes())
+            at = raw.index(b"mdat")
+            size = int.from_bytes(raw[at - 4:at], "big")
+            raw[at + size // 2:at - 4 + size] = bytes(size - 4 - size // 2)
+            self.film().write_bytes(raw)
+            self.assertIn("no se puede leer como video", self.problems(speech(0, 1))[0])
+        path = self.film()
+        date = path.stat().st_mtime_ns
+        self.assertEqual(self.problems(speech(0, 1))[0], "")
+        path.write_bytes(os.urandom(path.stat().st_size))  # lo cambian con el mismo tamaño y fecha después de verlo en pantalla
+        os.utime(path, ns=(date, date))
+        self.refuse("no se puede leer como video", self.approve, speech(0, 1))
+        self.film()
+        material.known.clear()
+        with mock.patch.object(material, "ask", side_effect=subprocess.TimeoutExpired("ffprobe", 60)):
+            self.assertIn("no se puede leer", self.problems(speech(0, 1))[0])
+        self.assertEqual(self.problems(speech(0, 1))[0], "")  # una falla pasajera no se recuerda
+        shutil.copy(video("reloj.mkv", "-output_ts_offset", "5"), self.home / "reloj.mkv")
+        self.assertAlmostEqual(material.duration(self.home / "reloj.mkv"), 12, delta=.1)
         for name in ("largo.mkv", "largo.webm"):  # el audio sigue 4 s después de la imagen: es normal
             path = video(name, *(("-c:v", "libvpx", "-c:a", "libopus") if name.endswith("webm") else ()), image=8)
             self.assertAlmostEqual(material.duration(path), 8, delta=.1)
@@ -489,9 +624,22 @@ class Tomas(Base):
         for name in ("toma.srt", "notas.txt", ".oculta.mp4"):
             (self.project / "original" / name).write_text("x")
         self.assertEqual(list(material.sources(self.root)["demo"]), ["toma.mp4"])
+        self.film(name="IMG_1.MOV")
+        self.assertEqual(self.problems(speech(0, 1, clip="IMG_1.MOV"))[0], "")
+        (self.root / "otro/original").mkdir(parents=True)
+        shutil.copy(video(), self.root / "otro/original/a.mp4")
+        real = Path.iterdir
+
+        def denied(p):
+            if p.parent.name == "otro":
+                raise PermissionError(13, "sin permiso")
+            return real(p)
+        with mock.patch.object(Path, "iterdir", denied):
+            self.assertEqual(list(material.sources(self.root)), ["demo"])
         shutil.copy(video(), self.project / "original/TOMA.mov")
         self.assertIn("Se llama igual que TOMA.mov", self.problems(speech(0, 1))[0])
-        self.assertTrue(all(c["stop"] for c in material.sources(self.root)["demo"].values()))
+        self.assertEqual([k for k, c in material.sources(self.root)["demo"].items() if c["stop"]], ["TOMA.mov", "toma.mp4"])
+        self.assertEqual(self.problems(speech(0, 1, clip="IMG_1.MOV"))[0], "")
         self.assertIn("No encuentro tomas", self.problems(speech(0, 1), source="../demo")[0])
         (self.root / "suelto.txt").write_text("x")
         self.assertNotIn(str(self.home), json.dumps(material.sources(self.root), ensure_ascii=False))
@@ -513,6 +661,21 @@ class Tomas(Base):
             self.film(name="otra.mp4")
             self.assertIn("toma.mp4: ", self.problems(speech(0, 1))[0])
             self.assertEqual(self.problems(speech(0, 1, clip="otra.mp4"))[0], "")
+            self.assertIn("Vuelve a transcribirla", self.problems(quiet(1, 3))[0])  # el editor tampoco abre el proyecto así
+
+    def test_palabras_de_whisper(self):
+        """Lo que sí trae una transcripción normal."""
+        words = [dict(t="uno", i=1.0, f=1.5), dict(t="dos", i=1.6, f=1.6), dict(t="tres", i=2.5, f=3.0), dict(t="cuatro.", i=11.4, f=12.1)]
+        path = self.film(words=words)
+        self.assertEqual(self.problems(speech(1, 2, words)), ("", "", [dict(clip="toma.mp4", inicio=1.6, fin=3.0)]))
+        self.assertIn("no tiene duración", self.problems(speech(0, 1, words))[0])
+        self.assertEqual(self.problems(speech(3, 3, words))[2], [dict(clip="toma.mp4", inicio=11.4, fin=12)])
+        words[3]["f"] = 12.3  # más de 0.12 s después de la imagen el editor lo rechaza
+        self.talk(words)
+        self.assertIn("la toma dura 12.00 s", self.problems(speech(3, 3, words))[0])
+        later = path.stat().st_mtime + 60
+        os.utime(path, (later, later))
+        self.assertIn("más nuevo que su transcripción", self.problems(speech(0, 0, words))[1])
 
     def test_retranscribir(self):
         self.film()
@@ -529,6 +692,8 @@ class Tomas(Base):
     def test_tramos_repetidos(self):
         self.film(words=[dict(w, f=round(w["f"] + (.26 if k == 2 else 0), 3)) for k, w in enumerate(WORDS)])  # voz2 y voz3 se enciman 0.06 s
         self.assertEqual(self.problems(speech(0, 2), speech(3, 4))[0], "")
+        self.film(name="otra.mp4")
+        self.assertEqual(self.problems(speech(0, 1), speech(0, 1, id="b", clip="otra.mp4"))[0], "")
         for a, b in ((speech(0, 1), speech(0, 1, id="b")), (speech(0, 3), speech(3, 4)), (speech(0, 5), speech(1, 2)),
                      (quiet(10, 11), quiet(10.5, 11.5)), (speech(0, 1), quiet(1.95, 2.05, id="c"))):
             errors = self.problems(a, b)[0]
@@ -595,7 +760,7 @@ class Seguridad(Servidor):
             self.assertEqual(self.call("POST", route, {}, Origin="http://otro.com")[0], 403)
             self.assertIn(self.call("POST", route, {})[0], (400, 404))
         self.assertEqual(self.call("POST", "save", "{", **{"Content-Length": "9999999"})[0], 413)
-        for route in ("fichas.py", "../estudio.py", "ejemplos.json", "item/x", "data/x"):
+        for route in ("fichas.py", "../estudio.py", "ejemplos.json", "item/x", "data/x", "copies/x"):
             self.assertEqual(self.call("GET", route)[0], 404)
 
     def test_abrir_archivo(self):
@@ -606,7 +771,7 @@ class Seguridad(Servidor):
         self.assertEqual(json.loads(self.call("GET", "data")[1])["items"], [])  # abrir no guarda
         self.call("POST", "save", r["item"])
         self.assertEqual(json.loads(self.call("POST", "import", old())[1])["rev"], 1)
-        for bad in ("{roto", "[1]", '{"a":1}', "\"texto\"", b"\xff\xfe\x00"):
+        for bad in ("", "{roto", "[1]", '{"a":1}', "\"texto\"", b"\xff\xfe\x00", '{"version":1,"real":1' + "0" * 400 + "}"):
             status, body, _ = self.call("POST", "import", bad)
             self.assertEqual(status, 400, bad)
             self.assertIn("archivo", json.loads(body)["error"])
@@ -617,6 +782,41 @@ class Seguridad(Servidor):
             status, body, _ = self.call("POST", "save", sheet())
         self.assertEqual(status, 503)
         self.assertIn("No hay espacio", json.loads(body)["error"])
+        with mock.patch.object(fichas, "copy", side_effect=OSError(28, "No space left on device")):
+            status, body, _ = self.call("POST", "save", sheet())
+        self.assertEqual((status, json.loads(body)["store"]["kind"]), (200, "copia"))  # se guardó, aunque no se pudo copiar
+
+    def test_copias_automaticas(self):
+        self.call("GET", "data")
+        self.call("POST", "save", sheet())
+        self.assertEqual(len(fichas.saved(self.db)), 1)
+        fichas.saved(self.db)[0].unlink()
+        self.call("GET", "data")
+        self.assertEqual(len(fichas.saved(self.db)), 1)
+
+    def test_base_que_no_se_puede_usar(self):
+        self.call("GET", "data")
+        self.call("POST", "save", sheet())
+        good = self.db.read_bytes()
+        query(self.db, "PRAGMA user_version = 9")
+        future = self.db.read_bytes()
+        for route, body in (("save", sheet(rev=1, idea="x")), ("recover", dict(copy="", kind="nueva"))):
+            status, answer, _ = self.call("POST", route, body)
+            self.assertEqual((status, "versión más nueva" in json.loads(answer)["error"], "store" in json.loads(answer)), (503, True, False))
+        self.assertEqual(self.db.read_bytes(), future)
+        self.db.unlink()
+        for _ in range(2):
+            status, answer, _ = self.call("GET", "data")
+            store = json.loads(answer)["store"]
+            self.assertEqual((status, store["kind"], len(store["copies"]), self.db.exists()), (200, "falta", 1, False))
+        status, answer, _ = self.call("POST", "save", sheet(rev=1, idea="x"))  # con la página ya abierta también ofrece las copias
+        self.assertEqual((status, json.loads(answer)["store"]), (503, store))
+        self.db.write_bytes(good)
+        copy = store["copies"][0]["file"]
+        status, answer, _ = self.call("POST", "recover", dict(copy=copy, kind="falta"))  # otra ventana ya lo resolvió
+        self.assertEqual((status, self.db.read_bytes()), (409, good))
+        self.assertEqual(self.call("POST", "recover", dict(copy=copy, kind=None))[0], 200)
+        self.assertEqual([c["aside"] for c in json.loads(self.call("GET", "copies")[1])].count(True), 1)
 
 
 class Navegador(Servidor):
@@ -630,7 +830,10 @@ class Navegador(Servidor):
             self.skipTest("falta Playwright")
         play = sync_playwright().start()
         self.addCleanup(play.stop)
-        self.browser = play.chromium.launch()
+        try:
+            self.browser = play.chromium.launch()
+        except Exception as e:
+            self.skipTest("no se pudo abrir Chromium: " + str(e).splitlines()[0])
         self.addCleanup(self.browser.close)
         self.errors = []
         self.page = self.window()
@@ -641,8 +844,8 @@ class Navegador(Servidor):
     def window(self):
         page = self.browser.new_page(viewport=dict(width=1280, height=800))
         page.on("pageerror", lambda e: self.errors.append(str(e)))
-        page.said = []
-        page.on("dialog", lambda d: (page.said.append(d.message), d.accept()))
+        page.said, page.agree = [], True
+        page.on("dialog", lambda d: (page.said.append(d.message), d.accept() if page.agree else d.dismiss()))
         page.set_default_timeout(8000)
         page.goto(self.url)
         page.wait_for_selector("[data-action=example]")
@@ -786,7 +989,7 @@ class Navegador(Servidor):
         self.pick()
         self.click("tab", 4)
         box = self.page.locator("[data-key=Guardados]").first
-        for typed, text in (("4e", "Escribe solo el número"), ("-4", "No puede ser negativo"), ("2.5", "va sin decimales")):
+        for typed, text in (("4e", "Escribe solo el número"), ("-4", "No puede ser negativo"), ("2.5", "sin puntos ni decimales"), ("2.000", "sin puntos ni decimales")):
             box.fill(typed)
             self.page.locator("#save").click()
             self.seen("24 h · Guardados")
@@ -867,14 +1070,210 @@ class Navegador(Servidor):
         self.db.write_bytes(b"basura" * 1000)
         self.page.locator("[data-key=idea]").fill("sin guardar")
         self.page.locator("#save").click()
-        self.seen("dañado")
-        self.assertEqual(self.page.locator("[data-key=idea]").input_value(), "sin guardar")
-        self.page.reload()
         self.seen("El archivo de fichas está dañado")
+        late = self.window()  # otra ventana que se queda con el aviso
+        late.get_by_text("Usar la copia del").first.wait_for()
         self.click("recover")
+        self.page.wait_for_function("() => !document.getElementById('notice').textContent")
+        self.status("Sin guardar")
+        self.assertIn("se queda en pantalla", self.page.said[-1])
+        self.assertEqual(self.page.locator("[data-key=idea]").input_value(), "sin guardar")
+        self.page.locator("#save").click()  # la copia trae otra revisión: elige qué hacer
+        self.click("mine")
+        self.status("Guardado")
+        self.assertEqual({x["title"]: x["idea"] for x in fichas.projects(self.db)[0]}, {"Buena": "sin guardar", "Mala": "antes"})
+        self.click("recover", page=late)
+        self.seen("quizá se recuperaron en otra ventana", late)
+        self.assertIn("sin guardar", [x["idea"] for x in fichas.projects(self.db)[0]])
+        self.page.locator("#new").click()  # se equivocó de copia: tiene vuelta atrás
+        self.click("shelf")
+        self.page.get_by_text("Usar la copia del").first.click()
         self.status("Listo")
-        self.assertEqual(self.page.locator("#projects option").count(), 3)
-        self.assertEqual(sorted(x["title"] for x in fichas.projects(self.db)[0]), ["Buena", "Mala"])
+        self.assertNotIn("sin guardar", [x["idea"] for x in fichas.projects(self.db)[0]])
+        self.click("shelf")
+        self.page.get_by_text("Usar la que se apartó el").first.click()
+        self.page.wait_for_function("() => !document.getElementById('notice').textContent")
+        self.status("Listo")
+        self.assertIn("sin guardar", [x["idea"] for x in fichas.projects(self.db)[0]])
+
+    def test_menos_fichas(self):
+        fichas.prepare(self.db)
+        for n in range(2):
+            fichas.save(self.db, sheet(id=f"f{n}"))
+        fichas.copy(self.db, "diaria")
+        query(self.db, "DELETE FROM reels WHERE id='f1'")
+        self.page.reload()
+        self.pick()
+        self.page.locator("[data-key=idea]").fill("x")
+        self.seen("Aquí hay 1 fichas y tu última copia tiene 2")
+        self.click("fine")
+        self.page.wait_for_function("() => !document.getElementById('notice').textContent")
+        self.status("Sin guardar")
+
+    def test_versiones_de_ficha_danada(self):
+        """Abrir dos versiones seguidas de una ficha que no estaba en la lista."""
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet(title="Buena"))
+        for n in range(2):
+            fichas.save(self.db, sheet(id="mala", title="Mala", rev=n, idea=f"v{n}"))
+        query(self.db, "INSERT OR REPLACE INTO reels VALUES ('mala', 5, '{roto')")
+        for visit in (False, True):
+            self.page.reload()
+            self.page.locator("[data-action=rescue]").wait_for()
+            if visit:
+                self.page.locator("#projects").select_option("f1")
+                self.status("")
+                self.page.locator("#new").click()
+            self.click("rescue")
+            self.click("restore")
+            self.assertEqual(self.page.locator("[data-key=idea]").input_value(), "v1")
+            self.click("history")
+            self.click("restore", 1)
+            self.assertEqual(self.page.locator("[data-key=idea]").input_value(), "v0")
+        self.page.locator("[data-key=idea]").fill("corregida")
+        self.save()
+        self.assertIn("corregida", [x["idea"] for x in fichas.projects(self.db)[0]])
+
+    def test_taller_cerrado(self):
+        self.click("example")
+        self.save()
+        self.click("tab", 1)
+        self.page.locator("[data-key=text]").first.fill("lo último")
+        self.server.shutdown()
+        self.server.server_close()
+        self.page.locator("#save").click()
+        self.seen("Abrir una ficha descargada")
+        with self.page.expect_download() as d:
+            self.click("backup")
+        self.assertEqual(json.loads(d.value.path().read_text())["scenes"][0]["text"], "lo último")
+
+    def test_decir_que_no(self):
+        """Cancelar una pregunta nunca pierde lo escrito, y descartar no deja rastro en la lista."""
+        self.film()
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet(speech(0, 1), speech(3, 4), idea="vieja"))
+        fichas.save(self.db, {**x, "idea": "guardada", "hook0": "Gancho"})
+        page = self.page
+        page.reload()
+        self.pick()
+        page.locator("[data-key=title]").fill('Dije "hola" <b>fuerte</b> & <img src=x onerror=alert(1)>')
+        page.agree = False
+        self.click("history")
+        self.click("restore")
+        page.locator("#new").click()
+        page.locator("#projects").select_option("")
+        self.click("hook")
+        self.click("tab", 1)
+        self.click("remove")
+        self.click("tab", 3)
+        page.locator("[data-key=source]").select_option("")
+        self.assertEqual(len(page.said), 6)
+        self.assertEqual(page.locator("[data-key=source]").input_value(), "demo")
+        self.assertEqual(page.locator("[data-key=start]").nth(1).input_value(), "3")
+        self.click("tab", 0)
+        self.assertEqual(page.locator("[data-key=title]").input_value(), 'Dije "hola" <b>fuerte</b> & <img src=x onerror=alert(1)>')
+        self.assertEqual(page.locator("h1 b, h1 img").count(), 0)
+        fichas.save(self.db, {**x, "rev": 2, "idea": "de otra ventana"})
+        page.locator("#save").click()
+        self.click("theirs")
+        self.assertEqual(page.locator("[data-key=idea]").input_value(), "guardada")
+        leave = "() => !dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+        self.assertTrue(page.evaluate(leave))  # al cerrar la página, el navegador también pregunta
+        page.agree = True
+        page.locator("#new").click()
+        self.assertEqual(page.locator("#projects option").all_text_contents(), ["Elegir proyecto", "Título"])
+        self.assertFalse(page.evaluate(leave))
+
+    def test_sin_perder_el_lugar(self):
+        """Montaje se redibuja mientras se escribe: ni el cursor, ni las teclas, ni los segundos se pierden."""
+        self.film()
+        (self.root / "fitness/original").mkdir(parents=True)
+        shutil.copy(video(), self.root / "fitness/original/a.mp4")
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet(speech(0, 1), quiet("", "", clip="")))
+        page = self.page
+        page.reload()
+        self.pick()
+        self.click("tab", 3)
+        self.assertEqual(page.locator("[data-key=source] option").all_text_contents(), ["Elegir…", "demo", "fitness"])
+        page.locator("[data-key=from]").fill("10.2")
+        page.locator("[data-key=clip]").nth(1).select_option("toma.mp4")
+        self.assertEqual(page.locator("[data-key=from]").input_value(), "10.2")  # lo escribió antes de elegir la toma
+        page.get_by_text("La toma dura 12.00 s").wait_for()  # aunque el tramo aún no sirva
+        page.locator("[data-key=to]").press_sequentially("11")
+        self.film(name="otra.mp4")
+        page.wait_for_function("() => document.querySelectorAll('[data-key=clip]')[1].options.length === 3")
+        page.keyboard.type(".5")
+        self.assertEqual(page.locator("[data-key=to]").input_value(), "11.5")
+        page.locator("[data-key=end]").focus()
+        page.keyboard.type("3.10", delay=60)
+        self.assertEqual(page.locator("[data-key=end]").input_value(), "3")
+        page.get_by_text("Grabado · voz0 voz1 voz2 voz3").wait_for()
+        page.locator("[data-key=clip]").nth(1).select_option("otra.mp4")
+        self.assertEqual(page.locator("[data-key=from]").input_value(), "")  # otra toma: otros segundos
+        self.click("tab", 2)
+        page.locator("[data-ready]").nth(1).focus()
+        page.keyboard.press("Space")
+        page.keyboard.press("Space")
+        self.assertTrue(page.locator("[data-ready]").nth(1).is_checked())
+        self.click("tab", 1)
+        self.click("add")
+        page.locator("[data-key=shot]").nth(2).fill("la nueva")
+        page.locator("[data-action=up]").dblclick()
+        self.assertEqual(page.locator("[data-key=shot]").nth(1).input_value(), "la nueva")
+        page.locator("[data-key=shot]").nth(0).fill("otro plano")  # cambiar el plano pide revisar la toma otra vez
+        self.click("tab", 2)
+        self.assertFalse(page.locator("[data-ready]").first.is_checked())
+
+    def test_otra_ventana_aprueba_o_retira(self):
+        self.ready()
+        two = self.window()
+        self.pick(two)
+        self.click("tab", 3, two)
+        self.click("revoke", page=two)
+        self.status("Aprobación retirada", two)
+        self.click("tab", 4)
+        self.page.locator("[data-key=lesson]").fill("algo")
+        self.click("tab", 3)
+        self.page.locator("[data-action=approve]").wait_for()  # al volver a Montaje ya no dice aprobada
+        self.assertEqual(self.page.locator("[data-action=plan]").count(), 0)
+        self.click("approve")
+        self.status("Aprobada")
+        self.click("tab", 4)
+        self.page.locator("[data-key=lesson]").fill("algo más")
+        self.click("tab", 3)
+        self.exported()
+        self.status("Sin guardar")  # descargar no tapa que falta guardar
+        self.click("tab", 0, two)
+        two.locator("[data-key=idea]").fill("otra")
+        two.locator("#save").click()
+        self.click("mine", page=two)
+        self.status("Guardado", two)
+        self.click("tab", 3)
+        self.page.get_by_text("se guardó otra versión de esta ficha").wait_for()
+
+    def test_mismo_archivo_e_impresion(self):
+        self.page.locator("#file").wait_for()
+        path = self.home / "ficha.json"
+        for content in (b"", b"{roto", json.dumps(sheet(shoot="Encargo largo. " * 60)).encode()):  # corregido con el mismo nombre
+            path.write_bytes(content)
+            cdp = self.page.context.new_cdp_session(self.page)  # como el diálogo real: no avisa si el archivo es el mismo
+            doc = cdp.send("DOM.getDocument")["root"]["nodeId"]
+            node = cdp.send("DOM.querySelector", dict(nodeId=doc, selector="#file"))["nodeId"]
+            cdp.send("DOM.setFileInputFiles", dict(files=[str(path)], nodeId=node))
+            if len(content) < 9:
+                self.seen("no es una ficha del taller")
+                self.click("dismiss")
+        self.status("Abierta sin guardar")
+        self.click("tab", 2)
+        self.page.emulate_media(media="print")
+        self.assertTrue(self.page.locator("[data-key=shoot]").evaluate("e => e.scrollHeight <= e.clientHeight + 2"))
+        self.page.emulate_media(media="screen")
+        self.page.set_viewport_size(dict(width=390, height=800))
+        self.click("tab", 0)
+        self.page.locator("[data-key=title]").fill("Reel_IA_en_la_empresa_version_final_2026_12_28_corregido")
+        self.click("tab", 1)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
 
 if __name__ == "__main__":
