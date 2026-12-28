@@ -29,15 +29,15 @@ Antes de aprobar compara tu objetivo, lo escrito y lo elegido. No bloquea por du
 
 No se puede aprobar si dos escenas usan el mismo tramo de una toma, si una escena usa un video que se llama igual que otro salvo la extensión (compartirían transcripción), si una escena sin voz corta una palabra a la mitad o si la transcripción de la toma está dañada.
 
-La comprobación abre la toma y llega hasta su final, pero no revisa cada cuadro: un daño a la mitad del video se vería al armar el borrador en el editor.
+La comprobación mira que la imagen llegue hasta el final y que ese final no esté en blanco, pero no revisa cada cuadro: un daño a la mitad del video se vería al armar el borrador en el editor.
 
 ## Tus fichas y sus copias
 Viven en `~/.reels-studio/aop.sqlite`, fuera del repositorio. No subas fichas con datos sensibles a GitHub ni uses máquinas compartidas: el navegador recibe las transcripciones locales al cargar.
 
 - **Versiones anteriores**, en la pestaña Idea: cada vez que guardas, la versión que reemplazas queda ahí. Se conservan las últimas 40 de cada ficha, las 10 aprobadas más recientes, la original de la primera versión del taller y las que marques con «Conservar siempre». Recuperar una crea una revisión nueva; no borra las demás.
 - **Copias automáticas**, en `~/.reels-studio/copias/`: una por día, de los últimos 7 días de uso, actualizada como mucho cada media hora. Además se guarda una copia `original` antes de actualizar una base de la primera versión, y esa no se borra. Están en el mismo disco: si quieres protegerte de que falle la computadora, copia de vez en cuando la carpeta `~/.reels-studio` a otro lado con el taller cerrado.
-- **Si el archivo se daña o desaparece**, el taller lo dice, no lo toca y ofrece las copias. Lo que estés escribiendo se queda en pantalla. El archivo que se reemplaza se aparta en `copias/` con el nombre `apartada-…`. No repongas archivos a mano: usa el botón.
-- **Copias de seguridad**, al final de la pantalla de inicio: la misma lista, siempre disponible. Usar una cambia todas tus fichas a la vez; las que había se apartan y también aparecen ahí, así que tiene vuelta atrás. Para regresar una sola ficha usa Versiones anteriores.
+- **Si el archivo se daña o desaparece**, el taller lo dice, no lo toca y ofrece las copias. La ficha que tengas abierta se queda en pantalla, y al usar una copia se conservan las fichas que todavía se pueden abrir y son más nuevas. El archivo que se reemplaza se aparta en `copias/` con el nombre `apartada-…`. No repongas archivos a mano: usa el botón.
+- **Copias de seguridad**, al final de la pantalla de inicio: la misma lista, siempre disponible. Usar una cambia todas tus fichas a la vez; las que había se apartan y también aparecen ahí, así que tiene vuelta atrás. La excepción es un archivo que estaba dañado: se aparta, pero no se ofrece. Para regresar una sola ficha usa Versiones anteriores.
 - **Para llevar una ficha a otra computadora**, «Descargar ficha JSON» y luego «Abrir una ficha descargada» en la pantalla de inicio. Nada se guarda hasta que pulses Guardar, y nunca llega aprobada. Si ya la tenías, eliges entre versión nueva o copia.
 - **Dos ventanas abiertas**: si otra guardó antes, lo que escribiste sigue en pantalla y eliges entre guardarlo como copia, guardarlo encima (la otra versión queda en Versiones anteriores), descargarlo o abrir la guardada.
 - **Volver a la primera versión del taller**: abre con normalidad las fichas que no hayas guardado con esta. Las guardadas aquí ya no las admite; para eso está la copia `original`.

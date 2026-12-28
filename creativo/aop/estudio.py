@@ -184,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
             item, approval = fichas.save(db, d)
             return dict(item=item, approval=approval, store=fichas.guard(db))
         if route == "approve":
-            return material.approve(db, root, d["id"], d["rev"])
+            return material.approve(db, root, d["id"], d["rev"], d.get("notes"))
         if route == "export":
             return material.export(db, root, d["id"], d["huella"])
         if route == "revoke":
@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Rechazo(blocked["text"], 503)
             if (now if now in RESCUE else None) != (seen if seen in RESCUE else None):
                 raise Rechazo("Tus fichas ya no están como se ven aquí; quizá se recuperaron en otra ventana. No cambié nada. Recarga la página.", 409)
-            return fichas.recover(db, copy)
+            return fichas.recover(db, copy, now == "danada")
 
     def check(self, item):
         """Lo que falta para aprobar y cómo está ahora la ficha guardada: otra ventana pudo cambiarla."""

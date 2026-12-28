@@ -195,6 +195,74 @@ class Fichas(Base):
         self.db.write_bytes(raw)
         self.assertEqual(fichas.prepare(self.db)["kind"], "danada")
 
+    def test_byte_que_no_es_texto(self):
+        """Un bit cambiado en una ficha: SQLite da la base por buena. Ni desaparece sin aviso ni detiene a las demás."""
+        for first in (True, False):
+            with self.subTest(v1=first):
+                if first:
+                    self.before(old("a", idea="una idea"), old("b"))
+                else:
+                    [f.unlink() for f in fichas.saved(self.db)]
+                    self.db.unlink()
+                    fichas.prepare(self.db)
+                    fichas.save(self.db, sheet(id="a", idea="una idea"))
+                    fichas.save(self.db, sheet(id="b"))
+                raw = bytearray(self.db.read_bytes())
+                raw[raw.rindex(b"una idea")] ^= 0x80
+                self.db.write_bytes(raw)
+                self.assertIsNone(fichas.prepare(self.db))
+                self.assertIsNone(fichas.guard(self.db))
+                items, damaged, _, _ = fichas.projects(self.db)
+                self.assertEqual(([x["id"] for x in items], [x["id"] for x in damaged]), (["b"], ["a"]))
+                self.assertEqual([c["count"] for c in fichas.copies(self.db)], [2])
+                fichas.save(self.db, sheet(id="a", rev=damaged[0]["rev"], idea="otra vez"))
+                self.assertEqual([(v["pin"], v["item"]) for v in fichas.history(self.db, "a")], [(1, None)])
+
+    def test_recuperar_y_arrepentirse(self):
+        """Ida y vuelta entre copias, con un guardado en cada lado: la otra ventana nunca ve su número en un guion distinto."""
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet())
+        fichas.copy(self.db, "diaria")
+        fichas.save(self.db, {**x, "idea": "la buena"})
+        fichas.recover(self.db, fichas.copies(self.db)[0]["file"])
+        seen, _ = fichas.save(self.db, {**fichas.projects(self.db)[0][0], "idea": "sobre la equivocada"})
+        fichas.recover(self.db, next(c["file"] for c in fichas.copies(self.db) if c["aside"]))
+        self.assertEqual(fichas.projects(self.db)[0][0]["idea"], "la buena")
+        self.refuse("Otra ventana", fichas.save, self.db, {**seen, "idea": "encima"}, code=409)
+        self.refuse("Otra ventana", material.approve, self.db, self.root, "f1", seen["rev"], code=409)
+
+    def test_recuperar_conserva_lo_legible(self):
+        """Lo que se podía abrir antes de recuperar una base dañada se puede abrir después."""
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet(id="a", idea="vieja"))
+        fichas.save(self.db, sheet(id="igual"))
+        fichas.copy(self.db, "diaria")
+        fichas.save(self.db, {**x, "idea": "nueva"})
+        fichas.save(self.db, sheet(id="despues"))
+        query(self.db, "INSERT INTO reels VALUES ('rota', 9, '{')")
+        page = query(self.db, "SELECT rootpage FROM sqlite_master WHERE name='historial_id'")[0][0]
+        raw = bytearray(self.db.read_bytes())
+        raw[(page - 1) * 4096:page * 4096] = bytes(4096)
+        self.db.write_bytes(raw)
+        self.assertEqual(fichas.prepare(self.db)["kind"], "danada")
+        name = next(c["file"] for c in fichas.copies(self.db))
+        fichas.recover(self.db, name, True)
+        self.assertIsNone(fichas.prepare(self.db))
+        items = {x["id"]: x["idea"] for x in fichas.projects(self.db)[0]}
+        self.assertEqual((items["a"], sorted(items)), ("nueva", ["a", "despues", "igual"]))
+        self.assertEqual([v["item"]["idea"] for v in fichas.history(self.db, "a")], ["vieja"])  # la de la copia tampoco se pierde
+        self.assertEqual(fichas.history(self.db, "igual"), [])  # solo pasa lo que es más nuevo
+        fichas.recover(self.db, name.replace("diaria", "anterior"))  # con la base sana, la copia manda
+        self.assertEqual({x["id"]: x["idea"] for x in fichas.projects(self.db)[0]}["a"], "vieja")
+
+    def test_volver_a_la_primera_version(self):
+        self.before(old("a", idea="ñandú 🎬"), old("b"))
+        fichas.prepare(self.db)
+        fichas.recover(self.db, fichas.copies(self.db)[0]["file"])
+        for _, rev, data in query(self.db):
+            self.assertEqual(json.loads(data)["rev"], rev)  # así decide la primera versión si puede guardar
+        self.assertEqual(fichas.projects(self.db)[0][-1]["idea"], "ñandú 🎬")
+
     def test_recuperar(self):
         """Con el diario pendiente de la base vieja al lado: SQLite lo aplicaría sobre la copia y mezclaría los datos."""
         fichas.prepare(self.db)
@@ -406,6 +474,101 @@ class Fichas(Base):
         self.refuse("Escena 1 · Desde", save, scenes=[quiet("0:04", 6)])
         save(scenes=[quiet("0:04", 6, kind="voz")])  # ya no hay campo donde corregirlo: no estorba
 
+    def test_huella_de_todo(self):
+        x = fichas.upgrade(sheet(speech(0, 1), speech(3, 4)))
+        one, two = x["scenes"]
+        others = [{**x, k: "otro"} for k in set(fichas.ITEM) - {"date", "distribution", "real", "lesson", "next"}]
+        others += [{**x, "scenes": [{**one, k: "otro"}, two]} for k in fichas.SCENE] + [{**x, "scenes": [two, one]}]
+        for y in others:
+            self.assertNotEqual(fichas.editorial(y), fichas.editorial(x), y)
+        self.assertEqual(fichas.editorial({**x, "duration": 43.0}), fichas.editorial(x))
+
+    def test_v1_con_firma_rota(self):
+        self.before(old(), old("rota", signature="{"), old("sin", signature=None))
+        fichas.prepare(self.db)
+        self.assertEqual((len(fichas.projects(self.db)[0]), fichas.projects(self.db)[1]), (3, []))
+
+    def test_cada_dano_se_aparta(self):
+        bad = {"campo": dict(title=5), "formato": dict(format="x"), "muchas": dict(scenes=[{}] * 101), "meses": dict(results=[{}]),
+               "voz": dict(scenes=[dict(speech(0, 1), kind="x")]), "gemelas": dict(version=2, scenes=[speech(0, 1)] * 2), "nan": dict(otra=float("nan"))}
+        self.before(old(), *(old(k, **v) for k, v in bad.items()))
+        fichas.prepare(self.db)
+        items, damaged, _, _ = fichas.projects(self.db)
+        self.assertEqual(([x["id"] for x in items], sorted(x["id"] for x in damaged)), (["v1"], sorted(bad)))
+        self.assertEqual(json.loads(next(x["raw"] for x in damaged if x["id"] == "campo")), old("campo", title=5))  # se puede descargar
+
+    def test_aprobaciones_danadas(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet())
+        query(self.db, "INSERT INTO aprobaciones VALUES ('f1', '{roto')")
+        self.assertEqual((len(fichas.projects(self.db)[0]), fichas.projects(self.db)[2]), (1, {}))
+        page = query(self.db, "SELECT rootpage FROM sqlite_master WHERE name='aprobaciones'")[0][0]
+        raw = bytearray(self.db.read_bytes())
+        raw[(page - 1) * 4096:page * 4096] = bytes(4096)
+        self.db.write_bytes(raw)
+        self.assertEqual((len(fichas.projects(self.db)[0]), fichas.projects(self.db)[2]), (1, {}))
+
+    def test_final_danado(self):
+        fichas.prepare(self.db)
+        for n in range(60):
+            fichas.save(self.db, sheet(id=f"k{n}", idea="texto " * 700))
+        good = self.db.read_bytes()
+        for at in range(4096 * 5, len(good), 4096):
+            self.db.write_bytes(good[:at] + bytes(4096) + good[at + 4096:])
+            try:
+                query(self.db, "SELECT max(rowid) FROM reels")
+            except sqlite3.DatabaseError:
+                break
+        self.assertGreaterEqual(len(fichas.projects(self.db)[0]), 45)
+
+    def test_revisiones_y_vecinas(self):
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet(rev=5))
+        self.assertEqual(x["rev"], 6)
+        self.refuse("Otra ventana", fichas.save, self.db, {**x, "rev": 9, "idea": "b"}, code=409)
+        for key in ("f1", "f2"):
+            for n in range(3):
+                fichas.save(self.db, sheet(id=key, rev=(6 if key == "f1" else 0) + n, idea=f"{key} {n}"))
+        past = fichas.history(self.db, "f1")
+        self.assertEqual([v["item"]["id"] for v in past], ["f1"] * 3)
+        fichas.keep(self.db, "f1", past[-1]["n"], True)
+        self.assertEqual([v["pin"] for k in ("f1", "f2") for v in fichas.history(self.db, k)], [0, 0, 1, 0, 0])
+
+    def test_copias_danadas(self):
+        fichas.prepare(self.db)
+        for n in range(3):
+            fichas.save(self.db, sheet(id=f"k{n}"))
+        good = fichas.copy(self.db, "diaria")
+        time.sleep(1.1)
+        bad = fichas.copy(self.db, "diaria")
+        page = query(bad, "SELECT rootpage FROM sqlite_master WHERE name='historial'")[0][0]
+        raw = bytearray(bad.read_bytes())
+        raw[(page - 1) * 4096:page * 4096] = bytes(4096)
+        bad.write_bytes(raw)
+        self.assertEqual([c["file"] for c in fichas.copies(self.db)], [good.name])  # no ofrecer una a medias
+        bad.write_bytes(b"no se lee")
+        query(self.db, "DELETE FROM reels WHERE id='k1'")
+        self.assertEqual(fichas.guard(self.db)["kind"], "menos")  # manda la última que sí se lee
+
+    def test_original_no_rota_y_lista_vieja(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet())
+        shutil.copy(self.db, self.db.with_name("aop.sqlite.lista"))  # se apagó antes de cambiar el archivo
+        fichas.save(self.db, sheet(rev=1, idea="después"))
+        self.assertIsNone(fichas.prepare(self.db))
+        self.assertEqual(fichas.projects(self.db)[0][0]["idea"], "después")
+        place = fichas.folder(self.db)
+        for name in ["aop-20200101-120000-original", *(f"aop-202002{d:02}-120000-diaria" for d in range(1, 10))]:
+            shutil.copy(self.db, place / f"{name}.sqlite")
+        self.assertIsNone(fichas.guard(self.db))
+        self.assertTrue((place / "aop-20200101-120000-original.sqlite").exists())
+        self.assertEqual(len(fichas.saved(self.db, "diaria")), 7)
+        for f in fichas.saved(self.db):
+            f.unlink()
+        self.db.with_name("aop.sqlite.lista").unlink()
+        os.replace(self.db, place / "apartada-20200101-120000.sqlite")
+        self.assertEqual(fichas.prepare(self.db)["kind"], "falta")
+
 
 class Catalogo(unittest.TestCase):
     """A03 y A04: los ejemplos son datos con id, y uno roto no quita a los demás."""
@@ -602,6 +765,14 @@ class Tomas(Base):
             raw[at + size // 2:at - 4 + size] = bytes(size - 4 - size // 2)
             self.film().write_bytes(raw)
             self.assertIn("no se puede leer como video", self.problems(speech(0, 1))[0])
+        for codec in ("mpeg4", "libx264"):  # casi llegó entera, y los cuadros clave están lejos del final
+            name = f"{codec}.mp4"
+            raw = bytearray(video(name, *fast, "-c:v", codec, "-g", "250").read_bytes())
+            self.film(name=name)
+            self.assertEqual(self.problems(speech(0, 1, clip=name))[0], "")
+            for part in (3, 25):
+                (self.project / "original" / name).write_bytes(raw[:-len(raw) * part // 100] + bytes(len(raw) * part // 100))
+                self.assertIn("no se puede leer como video", self.problems(speech(0, 1, clip=name))[0])
         path = self.film()
         date = path.stat().st_mtime_ns
         self.assertEqual(self.problems(speech(0, 1))[0], "")
@@ -618,6 +789,15 @@ class Tomas(Base):
         for name in ("largo.mkv", "largo.webm"):  # el audio sigue 4 s después de la imagen: es normal
             path = video(name, *(("-c:v", "libvpx", "-c:a", "libopus") if name.endswith("webm") else ()), image=8)
             self.assertAlmostEqual(material.duration(path), 8, delta=.1)
+
+    def test_recorte_sin_recomprimir(self):
+        """Empieza con cuadros que no se muestran, hasta el corte. Está sano y el editor lo usa."""
+        source = video("espaciado.mp4", "-c:v", "libx264", "-g", "250")
+        for start, length in ((2.4, 2), (5.3, 5), (6.1, 1)):
+            cut = Path(MEDIA.name) / f"recorte-{start}.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(start), "-i", str(source), "-t", str(length), "-c", "copy", str(cut)], check=True)
+            self.film(cut, WORDS[:1])
+            self.assertEqual(self.problems(speech(0, 0))[0], "", cut.name)
 
     def test_solo_videos(self):
         self.film()
@@ -730,6 +910,44 @@ class Tomas(Base):
             self.assertIn(text, errors)
         self.assertIn("Falta al menos una escena", self.problems()[0])
 
+    def test_escena_sin_toma(self):
+        self.film()
+        self.assertIn("Escena 2 · elige la toma", self.problems(speech(0, 1), speech(3, 4, clip=""))[0])
+        self.assertIn("Escena 2 · no encuentro la toma otra.mp4", self.problems(speech(0, 1), quiet(10, 11, clip="otra.mp4"))[0])
+        self.assertIn("corta la palabra «voz5»", self.problems(speech(0, 1), quiet(4, 5.5))[0])  # también al final del tramo
+        for bad in ("null", "{}"):
+            (self.project / "trabajo/toma.palabras.json").write_text(bad)
+            self.assertIn("No se puede leer su transcripción", self.problems(speech(0, 1))[0])
+            self.assertEqual(list(material.sources(self.root)), ["demo"])
+        words = [dict(WORDS[0], i=-.1), *WORDS[1:]]
+        self.talk(words)
+        self.assertIn("termina antes de empezar", self.problems(speech(0, 1))[0])
+
+    def test_avisos_que_no_se_vieron(self):
+        self.film(words=[])
+        item, _ = fichas.save(self.db, sheet(quiet(3, 5.95)))
+        seen = self.problems(quiet(3, 5.95))[1].split("\n")
+        self.talk(WORDS)
+        self.refuse("Lee los avisos", material.approve, self.db, self.root, "f1", 1, seen, code=409)
+        seen = self.problems(quiet(3, 5.95))[1].split("\n")
+        self.assertIn("ahí se oye «voz3 voz4 voz5»", seen[0])
+        material.approve(self.db, self.root, "f1", 1, seen)
+
+    def test_se_transcribe_durante_la_lectura(self):
+        self.film()
+        item, _ = fichas.save(self.db, sheet(speech(0, 1)))
+        real = material.media_hash
+
+        def again(p):  # las mismas palabras con otros tiempos
+            self.talk([dict(w, f=round(w["f"] + .02, 3)) for w in WORDS])
+            return real(p)
+        with mock.patch.object(material, "media_hash", again):
+            self.refuse("cambiaron mientras", material.approve, self.db, self.root, "f1", 1, code=409)
+        self.talk(WORDS)
+        done = material.approve(self.db, self.root, "f1", 1)
+        with mock.patch.object(material, "media_hash", again):
+            self.refuse("la transcripción cambió", self.export, done)
+
 
 class Servidor(Base):
     def setUp(self):
@@ -817,6 +1035,32 @@ class Seguridad(Servidor):
         self.assertEqual((status, self.db.read_bytes()), (409, good))
         self.assertEqual(self.call("POST", "recover", dict(copy=copy, kind=None))[0], 200)
         self.assertEqual([c["aside"] for c in json.loads(self.call("GET", "copies")[1])].count(True), 1)
+
+    def test_archivo_con_base_danada(self):
+        self.call("GET", "data")
+        self.assertEqual(self.call("POST", "review", sheet())[0], 200)  # revisar sin haber guardado
+        self.db.write_bytes(b"basura" * 1000)
+        self.assertEqual(json.loads(self.call("POST", "import", sheet())[1])["rev"], None)
+        with mock.patch.object(fichas, "base", side_effect=sqlite3.OperationalError("disk I/O error")):
+            self.assertEqual(fichas.prepare(self.db)["kind"], "danada")
+
+    def test_recuperar_base_danada(self):
+        self.call("GET", "data")
+        fichas.save(self.db, sheet())
+        copy = fichas.copy(self.db, "diaria").name
+        fichas.save(self.db, sheet(id="nueva"))
+        raw, page = bytearray(self.db.read_bytes()), query(self.db, "SELECT rootpage FROM sqlite_master WHERE name='historial_id'")[0][0]
+        raw[(page - 1) * 4096:page * 4096] = bytes(4096)
+        self.db.write_bytes(raw)
+        self.assertEqual(self.call("POST", "recover", dict(copy=copy, kind="danada"))[0], 200)
+        self.assertEqual(sorted(x["id"] for x in json.loads(self.call("GET", "data")[1])["items"]), ["f1", "nueva"])
+
+    def test_plantilla_mal_escrita(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(app, "HERE", Path(temp)):
+            data = json.loads((app.ROOT / "creativo/aop/plantillas.json").read_text(encoding="utf-8"))
+            data["plantillas"][0]["duracion_s"] = 30
+            (Path(temp) / "plantillas.json").write_text(json.dumps(data))
+            self.assertEqual(len(app.catalog()[0]), 4)
 
 
 class Navegador(Servidor):
@@ -1096,6 +1340,55 @@ class Navegador(Servidor):
         self.status("Listo")
         self.assertIn("sin guardar", [x["idea"] for x in fichas.projects(self.db)[0]])
 
+    def test_lo_guardado_solo_queda_en_pantalla(self):
+        """La base desaparece después de guardar y la copia es de antes: la página tiene la única versión."""
+        for harm in (lambda: self.db.unlink(), lambda: self.db.write_bytes(b"basura" * 1000)):
+            self.page.reload()
+            self.click("example")
+            self.save()
+            time.sleep(1.1)  # que sea la más nueva de la lista
+            fichas.copy(self.db, "diaria")
+            self.page.locator("[data-key=idea]").fill("lo guardado")
+            self.save()
+            harm()
+            self.page.locator("#save").click()
+            self.click("recover")
+            self.status("Sin guardar")
+            self.assertEqual("se apartan" in self.page.said[-1], "basura" in str(harm.__code__.co_consts))
+            self.page.locator("#save").click()
+            self.click("mine")
+            self.status("Guardado")
+            self.assertIn("lo guardado", [x["idea"] for x in fichas.projects(self.db)[0]])
+
+    def test_moverse_con_el_teclado(self):
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet(*(speech(n, n, id=f"s{n}", text=f"T{n}", sound="https://ejemplo.mx/" + "a1" * 60) for n in range(4))))
+        page = self.page
+        page.reload()
+        self.pick()
+        self.click("tab", 1)
+        page.locator("[data-action=up]").last.focus()
+        order = lambda: page.locator("[data-key=text]").evaluate_all("x => x.map(e => e.value).join(' ')")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        self.assertEqual(order(), "T0 T3 T1 T2")
+        self.assertEqual(page.evaluate("document.activeElement.dataset.action + document.activeElement.dataset.i"), "remove1")  # ya no puede subir más
+        page.set_viewport_size(dict(width=683, height=700))  # media pantalla de una laptop
+        for tab in range(5):
+            self.click("tab", tab)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), tab)
+        page.set_viewport_size(dict(width=1280, height=800))
+        self.click("tab", 0)
+        page.locator("[data-key=duration]").fill("x")
+        page.locator("#save").click()
+        self.seen("No se guardó. Corrige")
+        page.locator("[data-key=turn]").evaluate("e => scrollBy(0, e.getBoundingClientRect().top - document.getElementById('notice').offsetHeight - 40)")
+        before = page.evaluate("scrollY")
+        page.locator("[data-key=turn]").click()
+        page.keyboard.type("4")
+        self.assertGreater(before, 200)
+        self.assertEqual(page.evaluate("scrollY"), before)  # el aviso no lo tapa: la página no brinca
+
     def test_menos_fichas(self):
         fichas.prepare(self.db)
         for n in range(2):
@@ -1141,6 +1434,11 @@ class Navegador(Servidor):
         self.page.locator("[data-key=text]").first.fill("lo último")
         self.server.shutdown()
         self.server.server_close()
+        self.click("tab", 3)  # el aviso manda usar «el botón de abajo»
+        self.page.locator("#checks").get_by_text("El taller no responde").wait_for()
+        with self.page.expect_download() as d:
+            self.page.locator("#checks [data-action=backup]").click()
+        self.assertEqual(json.loads(d.value.path().read_text())["scenes"][0]["text"], "lo último")
         self.page.locator("#save").click()
         self.seen("Abrir una ficha descargada")
         with self.page.expect_download() as d:
@@ -1205,6 +1503,12 @@ class Navegador(Servidor):
         page.wait_for_function("() => document.querySelectorAll('[data-key=clip]')[1].options.length === 3")
         page.keyboard.type(".5")
         self.assertEqual(page.locator("[data-key=to]").input_value(), "11.5")
+        page.locator("[data-key=from]").fill("")
+        page.locator("[data-key=from]").press_sequentially("1.0")
+        self.film(name="tercera.mp4")
+        page.wait_for_function("() => document.querySelectorAll('[data-key=clip]')[1].options.length === 4")
+        page.keyboard.type("5")
+        self.assertEqual(page.locator("[data-key=from]").input_value(), "1.05")  # no 15
         page.locator("[data-key=end]").focus()
         page.keyboard.type("3.10", delay=60)
         self.assertEqual(page.locator("[data-key=end]").input_value(), "3")
@@ -1274,6 +1578,186 @@ class Navegador(Servidor):
         self.page.locator("[data-key=title]").fill("Reel_IA_en_la_empresa_version_final_2026_12_28_corregido")
         self.click("tab", 1)
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def titles(self):
+        return self.page.locator("#projects option").all_text_contents()[1:]
+
+    def test_todo_cambio_avisa(self):
+        """Quitar, subir, marcar y usar un gancho también cuentan como cambios sin guardar y pausan la aprobación."""
+        self.ready()
+        for tab, act in ((1, lambda: self.click("remove", 1)), (1, lambda: self.click("up")), (0, lambda: self.click("hook")),
+                         (2, lambda: self.page.locator("[data-ready]").first.uncheck())):
+            self.click("tab", 0)
+            if tab == 0:
+                self.page.locator("[data-key=hook0]").fill("Lo que diré")
+                self.save()
+            self.click("tab", tab)
+            act()
+            self.status("Sin guardar")
+            self.click("tab", 3)
+            self.assertEqual(self.page.locator("[data-action=plan]").count(), 0)
+            self.page.locator("#new").click()
+            self.pick()
+            self.status("")
+
+    def test_formato_y_proyecto(self):
+        self.ready(quiet(10.2, 11.5), speech(0, 1))
+        (self.root / "otro/original").mkdir(parents=True)
+        shutil.copy(video(), self.root / "otro/original/toma.mp4")
+        self.click("sources")
+        self.page.locator("[data-key=source]").select_option("otro")
+        self.assertEqual(self.page.locator("[data-key=clip]").first.input_value(), "")  # mismo nombre, otro video
+        self.assertEqual(self.page.locator("[data-key=from]").first.input_value(), "")
+        self.click("tab", 0)
+        self.page.locator("[data-key=format]").select_option("horizontal")
+        self.click("tab", 2)
+        self.assertEqual(self.page.locator("[data-ready]:checked").count(), 0)
+
+    def test_frase_elegida_se_recuerda(self):
+        self.film()
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet(speech(0, 1, start="", end="", said="")))
+        self.page.reload()
+        self.pick()
+        self.click("tab", 3)
+        self.page.locator("[data-key=start]").select_option("0")
+        self.page.locator("[data-key=end]").select_option("1")
+        self.save()
+        self.talk([dict(w, t="Otra") for w in WORDS])
+        self.click("tab", 3)
+        self.page.get_by_text("Antes decía · voz0 voz1").wait_for()
+
+    def test_guardar_falla_al_aprobar(self):
+        self.ready()
+        self.page.locator("[data-key=end]").nth(0).select_option("0")
+        self.page.locator("[data-action=approve]").wait_for()
+        with mock.patch.object(fichas, "save", side_effect=sqlite3.OperationalError("disk is full")):
+            self.click("approve")
+            self.seen("No hay espacio")
+        self.assertEqual(self.page.said, [])  # no pregunta ni aprueba la versión vieja
+
+    def test_mientras_guarda(self):
+        self.click("example")
+        real, go = fichas.save, Barrier(2)
+        with mock.patch.object(fichas, "save", lambda *a: (go.wait(), real(*a))[1]):
+            self.page.locator("#save").click()
+            self.status("Guardando…")
+            state = self.page.evaluate("['main', '#projects', '#new', '#save'].map(s => document.querySelector(s)).map(e => e.inert || !!e.disabled)")
+            go.wait()
+            self.status("Guardado")
+        self.assertEqual(state, [True] * 4)  # lo que escribiera ahora se perdería
+
+    def test_descartar(self):
+        """La lista dice lo que está guardado, pase lo que pase con lo que se descarta."""
+        page = self.page
+        self.click("example")
+        page.locator("#new").click()
+        self.assertEqual(self.titles(), [])  # nunca se guardó
+        x, _ = fichas.save(self.db, sheet(title="Uno"))
+        page.reload()
+        self.pick()
+        page.locator("[data-key=title]").fill("Dos")
+        self.save()
+        self.assertEqual(self.titles(), ["Dos"])
+        page.locator("[data-key=title]").fill("Tres")
+        page.locator("#new").click()
+        self.assertEqual(self.titles(), ["Dos"])
+        self.pick()
+        self.click("history")
+        self.click("restore")
+        self.assertEqual(self.titles(), ["Uno"])
+        page.locator("#new").click()
+        self.assertEqual(self.titles(), ["Dos"])
+        page.locator("#file").set_input_files(dict(name="f.json", mimeType="application/json", buffer=json.dumps(sheet(title="Archivo")).encode()))
+        self.click("asnew")
+        self.assertEqual(self.titles(), ["Archivo"])
+        page.locator("#new").click()
+        self.assertEqual(self.titles(), ["Dos"])
+        page.agree = False
+        self.pick()
+        page.locator("[data-key=title]").fill("Cuatro")
+        page.locator("#projects").select_option("")
+        self.assertEqual(page.locator("#projects").input_value(), "f1")  # dijo que no
+
+    def test_abre_la_vigente(self):
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet(idea="vieja"))
+        fichas.save(self.db, sheet(id="f2", title="Otra"))
+        self.page.reload()
+        self.page.locator("#projects option").nth(2).wait_for(state="attached")
+        y, _ = fichas.save(self.db, {**x, "idea": "de otra ventana"})
+        idea = self.page.locator("[data-key=idea]")
+        self.page.locator("#projects").select_option("f1")
+        self.status("")
+        self.assertEqual(idea.input_value(), "de otra ventana")
+        fichas.save(self.db, {**y, "idea": "otra más"})
+        idea.fill("la mía")
+        self.page.locator("#save").click()
+        self.seen("Lo que escribiste sigue aquí")
+        self.click("apart")
+        self.status("Guardado")
+        self.assertEqual(sorted(self.titles()), ["Otra", "Título", "Título (copia)"])
+
+    def test_sin_copias(self):
+        self.click("example")
+        self.save()
+        [f.unlink() for f in fichas.saved(self.db)]
+        self.db.write_bytes(b"basura" * 1000)
+        self.page.locator("[data-key=idea]").fill("lo último")
+        self.page.locator("#save").click()
+        self.page.get_by_text("Empezar sin fichas").click()
+        self.status("Sin guardar")
+        self.save()
+        self.assertEqual(self.stored()["idea"], "lo último")
+
+    def test_danadas_se_descargan(self):
+        fichas.prepare(self.db)
+        x, _ = fichas.save(self.db, sheet())
+        query(self.db, "INSERT OR REPLACE INTO reels VALUES ('f1', 5, '{rota')")
+        query(self.db, "INSERT OR REPLACE INTO reels VALUES ('f1', 6, '{roto')")
+        self.page.reload()
+        for action, text in (("raw", "{roto"), ("rawold", "{rota")):
+            with self.page.expect_download() as d:
+                self.click(action)
+            self.assertEqual(d.value.path().read_text(), text)
+            self.click("rescue")
+        for text, pin in (("Dejar de conservar", 1), ("Conservar siempre", 0)):
+            self.click("keep")
+            self.page.locator("[data-action=keep]").first.get_by_text(text).wait_for()
+            self.assertEqual(fichas.history(self.db, "f1")[0]["pin"], pin)
+        self.click("restore")
+        self.save()
+        self.page.locator("#new").click()
+        self.assertEqual(self.page.locator("[data-action=rescue]").count(), 0)
+
+    def test_aviso_al_guardar(self):
+        self.click("example")
+        with mock.patch.object(fichas, "copy", side_effect=OSError(28, "No space left on device")):
+            self.save()
+        self.seen("No pude hacer la copia de seguridad")
+
+    def test_el_guion_no_dice_aprobada(self):
+        self.ready()
+        self.click("tab", 1)
+        with self.page.expect_download() as d:  # se descarga sin comprobar las tomas: no puede asegurarlo
+            self.click("doc")
+        self.assertNotIn("Aprobada", d.value.path().read_text())
+
+    def test_aviso_nuevo_al_aprobar(self):
+        self.film(words=[])
+        fichas.prepare(self.db)
+        fichas.save(self.db, sheet(quiet(3, 5.95)))
+        self.page.reload()
+        self.pick()
+        self.click("tab", 3)
+        self.page.locator("[data-action=approve]").wait_for()
+        self.talk(WORDS)  # se transcribe con Montaje abierto
+        self.click("approve")
+        self.seen("Lee los avisos y vuelve a aprobar")
+        self.page.locator("#checks").get_by_text("ahí se oye «voz3 voz4 voz5»").wait_for()
+        self.click("approve")
+        self.status("Aprobada")
+        self.assertIn("ahí se oye «voz3 voz4 voz5»", self.page.said[-1])
 
 
 if __name__ == "__main__":

@@ -168,6 +168,7 @@ def base(db, write=False, create=False):
     if not create and not db.is_file():
         raise sqlite3.OperationalError("no existe el archivo")
     con = sqlite3.connect(db, isolation_level=None, timeout=5)
+    con.text_factory = lambda b: b.decode("utf-8", "surrogateescape")  # un byte dañado en una ficha no impide leer ni copiar las demás
     try:
         con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield con
@@ -215,6 +216,7 @@ def read(key, rev, data):
     """Una fila hecha ficha v2. Manda la fila, no lo que diga su texto. Lanza ValueError si no se puede abrir."""
     try:
         item = loads(data)
+        data.encode()  # falla si traía bytes que no son texto
     except (ValueError, TypeError, RecursionError):
         raise ValueError("el contenido está dañado") from None
     return upgrade({**item, "id": key, "rev": rev or 0} if isinstance(item, dict) else item)
@@ -382,6 +384,7 @@ def duplicate(source, target):
         with base(source) as a:
             original = a.execute(q).fetchall()  # leer antes fija el momento que se copia
             b = sqlite3.connect(part)
+            b.text_factory = a.text_factory
             try:
                 a.backup(b)
                 if b.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or b.execute(q).fetchall() != original:
@@ -438,7 +441,7 @@ def build(db):
 def prepare(db):
     """Crea, revisa y actualiza la base. Devuelve None o {kind, text} si no se puede guardar. Nunca la reemplaza."""
     damaged = dict(kind="danada", text="El archivo de fichas está dañado o vacío, o no se puede leer. No lo toqué. Elige una copia para recuperarlas; "
-                   "si todavía puedes abrir alguna más nueva que la copia, descárgala antes.")
+                   "las que todavía se pueden abrir y son más nuevas que la copia se conservan.")
     try:
         db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         ready = db.with_name(db.name + ".lista")
@@ -468,16 +471,31 @@ def prepare(db):
         return damaged if broken(e) or "disk I/O" in str(e) else dict(kind="espera", text="No cambié tus fichas, pero por ahora no puedo guardar. " + why(e))
 
 
+def legible(db):
+    """Las filas de una base dañada que todavía se pueden abrir, la guardada más reciente al final."""
+    def opens(row):
+        try:
+            return read(*row)
+        except ValueError:
+            return None
+    try:
+        with base(db) as con:
+            return [row for row in reversed(rows(con)) if opens(row)]
+    except (sqlite3.DatabaseError, OSError):
+        return []
+
+
 @alone
-def recover(db, name):
+def recover(db, name, damaged=False):
     """Pone una copia, o una base vacía si name es '', en lugar de la actual. La actual se aparta en copias/, no se borra.
+    Si estaba dañada no habrá vuelta atrás: conserva lo que aún se lee y es más nuevo que la copia.
     Con name None no cambia nada: el usuario revisó y así está bien."""
     if name and name not in {c["file"] for c in copies(db)}:
         raise Rechazo("Esa copia ya no está o no se puede leer. Elige otra.")
     place = folder(db)
     try:
         if name is not None:
-            swap(db, place, name)
+            swap(db, place, name, legible(db) if name and damaged else [])
     except (sqlite3.DatabaseError, OSError) as e:
         raise Rechazo(why(e), 503) from None
     try:
@@ -490,14 +508,21 @@ def recover(db, name):
             raise Rechazo(why(e), 503) from None
 
 
-def swap(db, place, name):
+def swap(db, place, name, readable):
     work, ready = free(place, f"parcial-{os.getpid()}-{time.monotonic_ns()}"), db.with_name(db.name + ".lista")
     try:
         if name:
             duplicate(place / name, work)
         build(work)
-        with base(work, True) as con:  # que ninguna ventana abierta confunda estas revisiones con las que ya vio
-            con.execute("UPDATE reels SET rev = coalesce(rev, 0) + 1000")
+        with base(work, True) as con:
+            have = dict(con.execute("SELECT id, coalesce(rev, 0) FROM reels"))
+            for key, rev, data in readable:
+                if (rev or 0) > have.get(key, -1):
+                    con.execute("INSERT OR REPLACE INTO reels VALUES (?,?,?)", (key, rev, data))
+            # la hora no se repite aunque se recupere varias veces: ninguna ventana abierta confunde estas revisiones con las que ya vio
+            con.execute("UPDATE reels SET rev = ?", (time.time_ns() // 10**6,))
+            # la primera versión del taller compara también la que va dentro del texto
+            con.execute("UPDATE reels SET data = json_set(data, '$.rev', rev) WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.version') = 1 END")
         os.replace(work, ready)  # con este nombre ya está completa
     finally:
         work.unlink(missing_ok=True)

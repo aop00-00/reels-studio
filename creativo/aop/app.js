@@ -138,7 +138,7 @@ function check(){
       }
       checked=r;$('checks').innerHTML=verdict();
       document.querySelectorAll('[data-length]').forEach(e=>{const d=r.lengths[e.dataset.length];e.textContent=d?'La toma dura '+d.toFixed(2)+' s':''});
-    }catch(e){if(!old())$('checks').innerHTML=box([e.message])}
+    }catch(e){if(!old())$('checks').innerHTML=box([e.message])+button('backup','Descargar ficha JSON')}
   },250);
 }
 function ratios(m){
@@ -169,7 +169,9 @@ function redraw(i){
   render();
   const what=pick({...d,...(i===undefined?{}:{i})});
   if(!what)return;
-  const same=document.querySelector((box&&box!==el?pick(box.dataset)+' ':'')+what);
+  const same=document.querySelector((box&&box!==el&&!d.action?pick(box.dataset)+' ':'')+what) // un botón ya lleva su número
+    ||(d.action==='up'?document.querySelector('[data-action=remove][data-i="'+i+'"]'):null); // llegó arriba: ya no hay «Subir»
+  if(same&&d.number)same.value=el.value; // lo tecleado, no lo entendido: «1.0» todavía puede ser 1.05
   same?.focus({preventScroll:true});
   if(at!=null)same?.setSelectionRange?.(at,at);
 }
@@ -179,7 +181,7 @@ function download(name,text,type='application/json'){
 }
 const backup=()=>download('ficha-aop.json',JSON.stringify(p,null,2));
 function documentText(item=p){
-  return [item.title,template(item).nombre,labels[item.format],labels[item.pillar],times(item),item===p&&approved()?'Aprobada el '+when(approved().when):'',
+  return [item.title,template(item).nombre,labels[item.format],labels[item.pillar],times(item),
     item.idea,item.tension,item.proof,item.turn,item.close,item.hypothesis,'Portada · '+item.cover,item.coverShot,item.shoot,item.permissions,
     ...item.scenes.map((s,i)=>{const r=range(s,item);return ['Escena '+(i+1)+(s.ready?' · Lista':' · FALTA'),s.text,s.shot,s.reason,s.sound,
       r?item.source+' / '+s.clip+' · '+r.inicio+'–'+r.fin+' s · '+(s.kind==='voz'?heard(s,item):'sin voz'):'Sin tramo elegido'].join('\n')})].filter(Boolean).join('\n\n');
@@ -220,7 +222,7 @@ async function approve(){
   p.scenes.forEach(s=>{if(s.kind==='voz'&&!s.said&&heard(s)){s.said=heard(s);changed()}});
   if(dirty&&!await save())return;
   if(!confirm([times(),...notes,'¿Confirmas las frases grabadas, las tomas, los motivos y los permisos?'].join('\n\n')))return;
-  await work('Comprobando los videos completos. Con tomas pesadas puede tardar…',async()=>{data.approvals[p.id]=await ask('approve',{id:p.id,rev:p.rev});tell('Aprobada');render()},true);
+  await work('Comprobando los videos completos. Con tomas pesadas puede tardar…',async()=>{data.approvals[p.id]=await ask('approve',{id:p.id,rev:p.rev,notes});tell('Aprobada');render()},true);
 }
 const plan=()=>work('Comprobando que nada haya cambiado…',async()=>{
   const r=await ask('export',{id:p.id,huella:approved().huella});
@@ -237,8 +239,9 @@ function notice(){
     +(clash.current?button('theirs','Abrir la guardada','',dirty?'':'primary')+'<details><summary>Ver la guardada</summary><p>'+esc(documentText(clash.current))+'</p></details>':''));
   if(incoming)html+=part('Ya tienes esta ficha','Puedes abrir el archivo como una versión nueva de la que tienes, o como una ficha aparte. Nada se guarda hasta que pulses Guardar.',button('asnew','Abrir como versión nueva','','primary')+button('ascopy','Abrir como copia')+button('dismiss','Cancelar'));
   if(past)html+=part('Versiones anteriores',past.list.length?'Se conservan las últimas 40, las 10 aprobadas más recientes y las que marques.':'Todavía no hay. Cada vez que guardas, la versión que reemplazas queda aquí.',
-    past.list.map((v,i)=>'<p>'+esc('Revisión '+v.rev+' · reemplazada el '+when(v.when)+(v.pin&2?' · estuvo aprobada':'')+(v.item?' · '+(v.item.title||'Sin título'):' · '+v.why))+'</p>'+(v.item?button('restore','Abrir esta versión',i):button('rawold','Descargar como está',i))+button('keep',v.pin&1?'Dejar de conservar':'Conservar siempre',i)).join('')+button('dismiss','Cerrar'));
+    past.list.map((v,i)=>'<p>'+esc('Reemplazada el '+when(v.when)+(v.pin&2?' · estuvo aprobada':'')+(v.item?' · '+(v.item.title||'Sin título'):' · '+v.why))+'</p>'+(v.item?button('restore','Abrir esta versión',i):button('rawold','Descargar como está',i))+button('keep',v.pin&1?'Dejar de conservar':'Conservar siempre',i)).join('')+button('dismiss','Cerrar'));
   $('notice').innerHTML=html;
+  document.documentElement?.style.setProperty('scroll-padding-top',$('notice').offsetHeight+'px'); // que no tape el campo al llegar con el teclado
 }
 const history=(id,rev)=>work('',async()=>{past={id,rev,list:await ask('history/'+id)};shelf=null;idle('')});
 async function switchTo(id){
@@ -339,13 +342,15 @@ document.addEventListener('click',e=>{
     }
     case 'ascopy':open({...incoming.item,id:crypto.randomUUID(),title:incoming.item.title+' (copia)'});return tell('Abierta sin guardar');
     case 'recover':{
-      if(!confirm((i?'Se usará esa copia en lugar de todas tus fichas de ahora.':'Empezarás sin fichas.')+' Las de ahora se apartan en la carpeta copias, no se borran.'+(dirty?' Lo que estás escribiendo se queda en pantalla, sin guardar.':'')+' ¿Continuar?'))return;
+      const kind=data.store?.kind,stays=p&&(dirty||kind==='danada'||kind==='falta'); // la de la pantalla puede ser la única que queda
+      if(!confirm((!i?'Empezarás sin fichas.':kind==='danada'?'Se usará esa copia. Las fichas que todavía se pueden abrir y son más nuevas se conservan.':'Se usará esa copia en lugar de todas tus fichas de ahora.')
+        +(kind==='falta'?'':' Las de ahora se apartan en la carpeta copias, no se borran.')+(stays?' La ficha abierta se queda en pantalla, sin guardar.':'')+' ¿Continuar?'))return;
       return work('Recuperando…',async()=>{
-        await ask('recover',{copy:i,kind:data.store?.kind||null});
+        await ask('recover',{copy:i,kind:kind||null});
         data=await ask('data');clash=past=incoming=shelf=null;
-        if(dirty){ // sigue en pantalla; al guardar se compara con lo recuperado
+        if(stays){ // al guardar se compara con lo recuperado
           const saved=data.items.find(x=>x.id===p.id);
-          snapshot=saved&&JSON.stringify(saved);edited=true;
+          snapshot=saved&&JSON.stringify(saved);dirty=edited=true;
           data.items=saved?data.items.map(x=>x===saved?p:x):[p,...data.items];
         }else{p=null;tab=0}
         idle('Listo');render();

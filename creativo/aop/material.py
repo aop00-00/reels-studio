@@ -109,7 +109,7 @@ def measure(path):
         video = next(s for s in d["streams"] if s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic"))
         says = min(float(x["duration"]) for x in (d["format"], video) if x.get("duration"))
         for start in (max(0, says - 1.5), 0):  # si el final no responde, se recorre entero
-            packets = ask(path, "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time,duration_time",
+            packets = ask(path, "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time,duration_time,pos,size",
                           "-read_intervals", f"{start}%+{says + 60}").get("packets", [])  # sin final explícito, a veces no devuelve nada
             ends = [float(x.get("pts_time", x.get("dts_time", 0))) + float(x.get("duration_time", 0)) for x in packets]
             if ends:
@@ -117,9 +117,15 @@ def measure(path):
         real = min(says, max(ends) - float(d["format"].get("start_time") or 0))  # hay MKV cuyo reloj no empieza en cero
         if not 0 < real < math.inf:
             raise ValueError
-        # una copia interrumpida puede traer el índice completo y ceros en vez de imagen: hay que abrir un cuadro del final
-        if not ask(path, "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-read_intervals", f"{max(0, max(ends) - 1.5)}%+#1").get("frames"):
-            raise ValueError
+        # una copia interrumpida puede traer el índice completo y ceros en vez de imagen. No se decodifica: un recorte sin recomprimir
+        # empieza en cuadros que no se muestran, y ffprobe lo daría por ilegible
+        last = max((x for x in packets if "pos" in x), key=lambda x: int(x["pos"]), default=None)
+        if last:
+            with open(path, "rb") as f:
+                f.seek(int(last["pos"]))
+                image = f.read(int(last["size"]))
+            if image and not any(image):
+                raise ValueError
     except (StopIteration, KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError):
         return "no se puede leer como video. Vuelve a copiarla desde el original."
     if video.get("duration") and real < says - 1:
@@ -296,8 +302,8 @@ def evidence(files):
     return seal
 
 
-def approve(db, root, key, rev):
-    """Aprueba la versión guardada, no lo que diga el navegador."""
+def approve(db, root, key, rev, seen=None):
+    """Aprueba la versión guardada, no lo que diga el navegador. seen: los avisos que la persona leyó antes de confirmar."""
     with HEAVY:
         with fichas.base(db) as con:
             item, done = fichas.get(con, key)
@@ -307,6 +313,8 @@ def approve(db, root, key, rev):
         r = review(item, root, strict=True)
         if r["errors"]:
             raise Rechazo("No se aprobó. Falta:\n" + "\n".join(r["errors"]), 422)
+        if seen is not None and seen != r["notes"]:
+            raise Rechazo("No se aprobó: las tomas cambiaron desde que las viste aquí. Lee los avisos y vuelve a aprobar.", 409)
         seal = evidence(r["used"])
         again = review(item, root, strict=True)
         if again["errors"] or again["cuts"] != r["cuts"] or any(again["used"][name]["voz"] != x["voz"] for name, x in seal.items()):
