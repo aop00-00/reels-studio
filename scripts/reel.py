@@ -3,7 +3,7 @@ import argparse, os, shutil, subprocess, sys
 from pathlib import Path
 
 from comun import FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
-import biblioteca, control, fotos, montaje, respaldo, tipografias  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
+import biblioteca, control, editor, fotos, montaje, notas, respaldo, tipografias  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
 
 
 def nuevo(a):
@@ -193,7 +193,7 @@ def main():
     x = s.add_parser("revisar", help="revisar un mp4"); x.add_argument("archivo", type=Path); x.set_defaults(f=revisar)
     x = s.add_parser("lista", help="estado de los proyectos"); x.set_defaults(f=lista)
     x = s.add_parser("probar", help="pruebas automáticas del programa, tras cambiar algo en scripts/"); x.add_argument("parte", nargs="?", help="solo una: montaje, archivos..."); x.set_defaults(f=probar)
-    for m in (biblioteca, fotos, control, tipografias, respaldo):
+    for m in (editor, notas, biblioteca, fotos, control, tipografias, respaldo):
         m.registrar(s)
     a = ap.parse_args()
     a.f(a)

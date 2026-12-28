@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Reels Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/estilo.css">
+<script type="module" src="/web/app.js"></script>
+</head>
+<body>
+<header>
+  <strong id="titulo"></strong><span id="subtitulo"></span>
+  <span id="estado" role="status"></span>
+  <span class="hueco"></span>
+  <button id="ver-borrador" hidden>Ver borrador</button>
+  <button id="armar" class="fuerte" title="Arma el video con la calidad de borrador, para revisar color y sonido reales">Armar borrador</button>
+</header>
+<main>
+  <section id="izquierda" class="panel"><nav></nav><div class="cuerpo"></div></section>
+  <section id="centro">
+    <div id="escena"><div id="lienzo"><div id="planos"></div><div id="capas"></div><canvas id="letras"></canvas><div id="segura" hidden></div></div><p id="vacio" hidden></p></div>
+    <div id="mandos">
+      <button id="inicio" title="Al inicio (Inicio)" aria-label="Al inicio">⏮</button>
+      <button id="tocar" class="fuerte" title="Reproducir o parar (Espacio)" aria-label="Reproducir o parar">▶</button>
+      <output id="tiempo">0:00.0</output>
+      <label title="Lo que Instagram tapa con sus botones y textos"><input type="checkbox" id="ver-segura"> Zona de Instagram</label>
+      <span id="avance"></span>
+    </div>
+  </section>
+  <section id="derecha" class="panel"><nav></nav><div class="cuerpo"></div></section>
+</main>
+<section id="tiempo-panel">
+  <div id="barra"><span id="herramientas"></span><span class="hueco"></span><button id="alejar" title="Alejar (-)" aria-label="Alejar">−</button><button id="ajustar" title="Ver todo el Reel (0)">Todo</button><button id="acercar" title="Acercar (+)" aria-label="Acercar">+</button></div>
+  <div id="pistas"><div id="nombres"></div><div id="rollo"><div id="ancho"></div></div></div>
+</section>
+<!-- El color «cine» de montaje.tono: respuesta de cada canal, medida del filtro real -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="cine" color-interpolation-filters="sRGB"><feComponentTransfer>
+  <feFuncR type="table" tableValues="0 .021 .078 .141 .212 .283 .357 .435 .506 .573 .643 .71 .773 .831 .89 .941 .98"/>
+  <feFuncG type="table" tableValues="0 .043 .094 .145 .212 .282 .337 .416 .486 .553 .624 .69 .753 .812 .871 .922 .98"/>
+  <feFuncB type="table" tableValues=".008 .059 .11 .157 .212 .271 .333 .397 .468 .534 .612 .672 .741 .8 .867 .918 .962"/>
+</feComponentTransfer><feColorMatrix type="saturate" values=".86"/></filter></svg>
+<div id="avisos" aria-live="polite"></div>
+<dialog id="dialogo"></dialog>
+</body>
+</html>

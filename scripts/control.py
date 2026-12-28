@@ -103,6 +103,7 @@ class Linea:
         self.datos = cargar(p / "datos.json", list, inf)
         self.fuente, self.segmentos, self.palabras, self.no_arma = {}, [], [], None
         mont, ts = self._montaje()
+        self.linea = mont
         self.avisos = mont.get("avisos", [])
         self._cortes(ts)
         self.dur = (primero(mont, "duracion", "dur", "total") or 0) or (self.segmentos[-1]["f"] if self.segmentos else 0)
@@ -523,7 +524,12 @@ def r_originalidad(l, inf):
         inf.aviso("originalidad", f"{ajeno:.1f} de {l.dur:.1f} s son material ajeno; Instagram pide aporte propio: suma tus tomas")
 
 
-REVISIONES = [("gancho", r_gancho), ("duración", r_duracion), ("tiempos", None), ("archivos", None), ("montaje", None), ("repetición", r_repetidos),
+def r_faltantes(l, inf):
+    for d in fichas(l.linea, "faltantes") or []:
+        inf.aviso("faltantes", f"FALTA «{d['que']}» entre {d['inicio']:.2f} y {d['fin']:.2f} s: por ahora se ve la cámara")
+
+
+REVISIONES = [("faltantes", r_faltantes), ("gancho", r_gancho), ("duración", r_duracion), ("tiempos", None), ("archivos", None), ("montaje", None), ("repetición", r_repetidos),
               ("motivos", r_motivos), ("movimiento", r_movimiento), ("ritmo", r_ritmo), ("textos", r_textos),
               ("zona segura", r_zona), ("cortes", r_palabras), ("créditos", r_creditos), ("datos", r_datos),
               ("resolución", r_resolucion), ("originalidad", r_originalidad)]

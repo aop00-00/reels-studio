@@ -1,5 +1,5 @@
 """Rutas y utilidades compartidas por todos los módulos de Reels Studio."""
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -65,7 +65,17 @@ def dentro(base, nombre, donde):
 
 
 def escribir(f, datos):
-    Path(f).write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    """Guarda completo o no guarda: el editor y Claude pueden estar leyendo el mismo archivo."""
+    f = Path(f)
+    parcial = f.with_name(f".{f.name}.{os.getpid()}.parcial")
+    parcial.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    for intento in range(10):
+        try:
+            return os.replace(parcial, f)
+        except PermissionError:  # Windows no deja reemplazar un archivo que otro programa está leyendo
+            time.sleep(0.05 * (intento + 1))
+    parcial.unlink(missing_ok=True)
+    fallo(f"no pude guardar {f.name}: ciérralo en el otro programa")
 
 
 def clips(p):

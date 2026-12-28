@@ -52,14 +52,14 @@ Compara todas las tomas del gancho, no te quedes con la primera. Gana la que:
 Si una frase de la mitad es más fuerte que el inicio, propón abrir con ella, siempre que esté a cámara. Quédate en su cara hasta que termine la idea del gancho; el primer B-roll entra después. El texto del gancho es opcional: úsalo solo si agrega algo a lo que ya se oye. Mientras está no hay subtítulos, así que debe entenderse sin sonido. Usa `y` para que no toque la cabeza.
 
 ## 3. Guion visual: pedir aprobación
-Antes de escribir el plan definitivo o renderizar, muestra esta tabla en el chat y **espera el visto bueno**:
+Antes de renderizar o de dar el plan por definitivo, muestra esta tabla en el chat y **espera el visto bueno**:
 
 | # | Lo que dice (frase exacta) | Lo que vemos | Motivo | Por qué esta toma aquí | Sonido |
 |---|---|---|---|---|---|
 | 1 | «Nadie lo veía entrenar solo» | Tú a cámara, plano medio | gancho | Se ve que te importa | voz |
 | 2 | «llegaba antes que todos» | Tus manos abren el gimnasio a oscuras | mostrar | Se entiende la hora sin decirla | llaves, bajo la voz |
 
-Encima de la tabla: idea, duración estimada y qué frases quitaste. Debajo: lo que falta (tomas, fotos, permisos, datos por confirmar) y una alternativa para cada hueco. Marca como **FALTA** lo que no exista; no lo rellenes con algo parecido. Si después cambia una toma o el orden, enseña solo las filas que cambian.
+Encima de la tabla: idea, duración estimada y qué frases quitaste. Debajo: lo que falta (tomas, fotos, permisos, datos por confirmar) y una alternativa para cada hueco. Marca como **FALTA** lo que no exista; no lo rellenes con algo parecido, y anótalo en `faltantes` del plan. Si el usuario prefiere verlo, escribe un plan provisional y ofrécele `./reel editor <proyecto>`: ahí el guion sale en tarjetas con cada toma y puede dejar notas. Si después cambia una toma o el orden, enseña solo las filas que cambian.
 
 `motivo`, igual que en `plan.json`:
 - **mostrar:** la acción o el lugar del que se habla.

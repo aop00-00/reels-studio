@@ -32,6 +32,13 @@ Son sus reglas aprobadas. Lo que corrija se anota en `marca/estilo-notas.md` y s
 
 Otros: `./reel control <proyecto>`, `./reel lista`, `./reel revisar <mp4>` (la hoja queda en `salida/` o en `revisiones/`), `./reel silencios <proyecto> <clip>` (crea `<clip>_ritmo.mp4` sin silencios; transcribir después; `--rehacer` la reemplaza), `./reel respaldar <carpeta>` (zip con planes, transcripciones y créditos, sin videos: git no guarda `proyectos/`), `./reel probar` (pruebas automáticas; correrlas tras cambiar algo en `scripts/`).
 
+## Editor en el navegador
+`./reel editor <proyecto>` abre el Reel en `127.0.0.1`, sin internet: vista previa, línea del tiempo, guion en tarjetas, notas y revisión. Ejecutarlo en segundo plano y darle al usuario la dirección que imprime (lleva una llave: no publicarla). Se cierra solo tras 30 minutos sin la página abierta. `--sin-abrir` no abre el navegador.
+- Trabaja sobre el mismo `plan.json`: si Claude lo cambia, la página se actualiza sola.
+- **Notas:** el usuario marca un segundo y escribe qué cambiaría. Cuando diga que dejó notas (y al retomar un proyecto), leer `./reel notas <proyecto>`: dice qué se ve y qué se oye ahí. Tras atender cada una, `./reel notas <proyecto> --lista N --respuesta "qué hice"`; él lo ve en el editor. Una nota también es una corrección para la memoria de estilo.
+- La vista previa es fiel en tiempos, encuadre y letras; el sonido y el color `sobrio` son aproximados. Lo exacto está en el borrador, que también se arma desde ahí.
+- `trabajo/editor/` guarda copias ligeras y se puede borrar.
+
 ## Biblioteca de B-roll
 - `./reel biblioteca agregar <carpeta> [--id x]` registra una carpeta (PC, disco externo o Drive); `fuentes` las lista.
 - `./reel biblioteca indexar [--fuente x] [--limite N] [--descargar] [--limpiar]` analiza solo lo nuevo. Con muchos videos, usar `--limite` y repetir.
@@ -68,6 +75,7 @@ Los tiempos son segundos del Reel final. Donde dice *momento* también vale `{"f
   - `color`: `ninguno`, `sobrio`, `cine` (sombras hondas y frías) o `archivo` (blanco y negro). Si no se pone: `ninguno` en vertical y `cine` en horizontal. `sonido`: 0 a 1, con `adelanto_sonido` y `cola_sonido` en segundos.
   - `motivo` (`mostrar`, `probar`, `contrastar`, `respirar`) y `razon`: obligatorios para el control.
 - `textos`: `estilo` `fecha`, `nombre` (abajo) o `dato`; `duracion` o `hasta`. `\n` parte renglones; desde el segundo van más chicos en `nombre` y `dato`. `y` en píxeles para esquivar una cara.
+- `faltantes`: `[{"que": "tus manos apagando la alarma, 3 s", "inicio": momento, "hasta": momento}]`. Tomas que aún no existen: el editor las marca FALTA y el control avisa; mientras tanto se ve la cámara. Quitar la entrada al poner la toma.
 - `gancho`: `{"texto": "...", "hasta": momento, "y": 300}`, opcional. Se parte solo (máximo 3 renglones; mejor 2) y mientras está no hay subtítulos. `y` en píxeles para librar la cabeza.
 - `efectos`: `[{"tipo": "golpe|aire|clic", "en": momento, "volumen": 0.3}]`. Ninguno por defecto.
 - `musica`: `{"archivo": "fondo.mp3", "volumen": 0.18}`, de `marca/musica/`. Baja sola con la voz. Su licencia se anota en `marca/musica/creditos.json`, o el control da ERROR: `{"fondo.mp3": {"titulo", "autor", "licencia": "CC BY 4.0", "licencia_url", "fuente_url", "origen": "usuario"}}` (`"origen": "propio"` si la hizo el usuario).

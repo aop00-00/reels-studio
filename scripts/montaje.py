@@ -10,12 +10,13 @@ trabajo/linea.json describe el resultado. Tiempos en segundos del Reel final sal
  voz        [{corte, clip, desde, inicio, fin, cuadros}]  tramos de audio (un corte da varios si se quitan pausas)
  pausas     [{en, duracion, antes, despues}]  silencios quitados: segundo del Reel, cuánto y entre qué palabras
  palabras   [{t, i, f, corte}]  ya corregidas
- broll      [{archivo, ruta, tipo: "video"|"foto", desde, inicio, fin, duracion, cuadros, movimiento, encuadre, zoom, color,
+ broll      [{n (posición en plan.broll, desde 0), archivo, ruta, tipo: "video"|"foto", desde, inicio, fin, duracion, cuadros, movimiento, encuadre, zoom, color,
               motivo, razon, ampliacion (>1 = se estira más allá de su resolución), sonido, audio: null o
               {inicio, fin, adelanto, cola} (tramo real en que suena)}]  ordenado por inicio
- subtitulos [{texto, lineas, inicio, fin, caja}]      textos [{texto, estilo, inicio, fin, caja}]
+ subtitulos [{texto, lineas, inicio, fin, caja}]      textos [{n, texto, estilo, inicio, fin, caja}]
  gancho     null o {texto, lineas, inicio, fin, caja}; mientras está no hay subtítulos
             caja = [x0, y0, x1, y1] en píxeles de lo que ocupa la letra; null si no se encontró la fuente
+ faltantes  [{n, que, inicio, fin}]  tomas que aún no existen; mientras tanto se ve la cámara
  capas      [{archivo, inicio, fin}]            efectos [{tipo, en, volumen}]
  musica     null o {archivo, volumen}           avisos [texto]
 """
@@ -51,7 +52,9 @@ LISTAS = {
     "textos": "texto estilo inicio duracion hasta y",
     "efectos": "tipo en volumen",
     "capas": "archivo inicio duracion",
+    "faltantes": "que inicio duracion hasta",
 }
+SINGULAR = {"cortes": "corte", "faltantes": "faltante"}
 OBJETOS = {"gancho": "texto hasta y", "musica": "archivo volumen"}
 OTRAS = ("formato", "tipografia", "subtitulos", "correcciones", "pausa_maxima", "aire")
 
@@ -133,7 +136,7 @@ def validar(plan, p):
         if not isinstance(plan.get(k, []), list):
             fallo(f"plan.json: '{k}' debe ser una lista [ ... ]")
         for n, d in enumerate(plan.get(k, []), 1):
-            elemento(d, conocidas, f"{k.removesuffix('s') if k != 'cortes' else 'corte'} {n}")
+            elemento(d, conocidas, f"{SINGULAR.get(k) or k.removesuffix('s')} {n}")
     if not plan.get("cortes"):
         fallo("plan.json no tiene cortes")
     for n, c in enumerate(plan["cortes"], 1):
@@ -382,7 +385,7 @@ def resolver_broll(plan, p, pals, total, saltos, avisos):
             e = total
         if a < 0 or e > total or e - a < 2:
             fallo(f"{donde}: va de {ini:.2f} a {fin:.2f} s y el Reel dura {total / FPS:.2f} s")
-        out.append({"b": b, "donde": donde, "ruta": r, "foto": foto, "a": a, "e": e,
+        out.append({"n": n - 1, "b": b, "donde": donde, "ruta": r, "foto": foto, "a": a, "e": e,
                     "desde": 0.0 if foto else numero(b, "desde", donde, 0, 0),
                     "mov": opcion(b, "movimiento", MOVIMIENTOS, "ninguno", donde),
                     "enc": opcion(b, "encuadre", ("llenar", "ajustar"), "llenar", donde),
@@ -701,6 +704,30 @@ def metricas(ruta):
     return sube + baja, sube
 
 
+def trazos(renglones, y, x=None):
+    """Los mismos renglones que caja_texto, listos para dibujarlos fuera de libass: tamaño por eme y altura de la base."""
+    out = []
+    for txt, fuente, tam, salto in renglones:
+        _, alto, sube = fuente_pil(fuente) or (None, 1250, 980)
+        out.append({"t": txt, "fuente": fuente, "px": round(tam * 1000 / alto, 2), "x": x, "base": round(y + sube * tam / alto, 1)})
+        y += salto
+    return out
+
+
+def dibujo(r, marca):
+    """Todo el texto del Reel para la vista previa del editor: [{tipo, n, inicio, fin, trazos}]."""
+    e, d, g = marca["subtitulos"], marca["textos"], marca["gancho"]
+    izq = lambda rs, y: trazos([(limpio(a), b, c, c * d["interlinea"]) for a, b, c in rs], y, d["margen_izquierdo"])
+    out = [{"tipo": "texto", "n": t["n"], "inicio": t["inicio"], "fin": t["fin"], "trazos": izq(*bloque_texto(t, marca))} for t in r["textos"]]
+    if h := r["gancho"]:
+        out.append({"tipo": "gancho", "n": 0, "inicio": 0, "fin": h["fin"], "trazos": izq([(x, g["fuente"], g["tamano"]) for x in h["lineas"]], h["y"])})
+    for n, s in enumerate(r["subs"]):
+        ls = [x.upper() if e.get("mayusculas") else x for x in s["lineas"]]
+        out.append({"tipo": "sub", "n": n, "inicio": s["inicio"], "fin": s["fin"],
+                    "trazos": trazos([(x, e["fuente"], e["tamano"], e["tamano"]) for x in ls], H - e["margen_inferior"] - e["tamano"] * len(ls))})
+    return out
+
+
 def caja_texto(renglones, y, x=None, borde=3):
     """Caja de renglones [(texto, fuente, tamaño, salto)]; sin x van centrados. libass escala por el alto de la línea."""
     cs = []
@@ -848,7 +875,7 @@ def resolver_textos(plan, pals, total, avisos):
         ini, fin = lapso(t, pals, donde, 2)
         if not str(t.get("texto", "")).strip() or ini < 0 or ini >= total or fin <= ini:
             fallo(f"{donde}: texto vacío o tiempo fuera del Reel ({ini:.2f} - {fin:.2f} de {total:.2f} s)")
-        out.append({"texto": str(t["texto"]), "estilo": estilo, "inicio": round(ini, 3), "fin": round(min(fin, total), 3),
+        out.append({"n": n - 1, "texto": str(t["texto"]), "estilo": estilo, "inicio": round(ini, 3), "fin": round(min(fin, total), 3),
                     **({"y": numero(t, "y", donde, None, 0, H)} if "y" in t else {})})
     out.sort(key=lambda t: t["inicio"])
     for a, b in zip(out, out[1:]):
@@ -1054,6 +1081,10 @@ def resolver(p, plan, marca):
             fallo(f"efecto {n}: {en:.2f} s está fuera del Reel")
         efs.append({"tipo": opcion(e, "tipo", ("golpe", "aire", "clic"), None, f"efecto {n}"), "en": round(en, 3),
                     "volumen": numero(e, "volumen", f"efecto {n}", 0.3, 0, 1)})
+    faltan = []
+    for n, d in enumerate(plan.get("faltantes", []), 1):
+        ini, fin = lapso(d, pals, f"faltante {n}", 2)
+        faltan.append({"n": n - 1, "que": str(d.get("que") or "toma por definir"), "inicio": round(ini, 3), "fin": round(min(fin, total), 3)})
     capas = []
     for n, c in enumerate(plan.get("capas", []), 1):
         ini, ruta = momento(c.get("inicio"), pals, f"capa {n}"), recurso(p, c["archivo"])
@@ -1074,7 +1105,7 @@ def resolver(p, plan, marca):
                for tipo, _, a, e, _ in segs if brs and tipo == "camara" and e - a < 7]
     medir_textos({"textos": textos, "gancho": gancho, "subs": subs}, marca)
     return {"ts": ts, "cuadros": cuadros, "total": total, "pals": pals, "broll": brs, "textos": textos, "gancho": gancho, "subs": subs,
-            "efectos": efs, "capas": capas, "avisos": avisos, "segs": segs, "musica": musica}
+            "faltantes": faltan, "efectos": efs, "capas": capas, "avisos": avisos, "segs": segs, "musica": musica}
 
 
 def linea(r, nombre, borrador, salida):
@@ -1090,14 +1121,14 @@ def linea(r, nombre, borrador, salida):
                  "fin": s(t["base"] + t["cuadros"]), "cuadros": t["cuadros"]} for t in r["ts"]],
         "pausas": [{"en": s(t["base"]), **sin(t["quitada"], "id")} for t in r["ts"] if t["quitada"]],
         "palabras": [sin(w, "o") for w in r["pals"]],
-        "broll": [{"archivo": b["b"]["archivo"], "ruta": str(b["ruta"]), "tipo": "foto" if b["foto"] else "video", "desde": b["desde"],
+        "broll": [{"n": b["n"], "archivo": b["b"]["archivo"], "ruta": str(b["ruta"]), "tipo": "foto" if b["foto"] else "video", "desde": b["desde"],
                    "inicio": s(b["a"]), "fin": s(b["e"]), "duracion": s(b["e"] - b["a"]), "cuadros": b["e"] - b["a"],
                    "movimiento": b["mov"], "encuadre": b["enc"], "zoom": b["zoom"], "color": b["color"], "motivo": b["b"].get("motivo"),
                    "razon": b["b"].get("razon"), "ampliacion": b["amplia"], "sonido": b["sonido"], "audio": b["audio"]}
                   for b in r["broll"]],
         "subtitulos": [sin(x, "pal") for x in r["subs"]], "textos": r["textos"], "gancho": r["gancho"] and sin(r["gancho"], "y"),
         "capas": [{**sin(c, "ruta"), "inicio": round(c["inicio"], 3), "fin": round(c["fin"], 3)} for c in r["capas"]],
-        "efectos": r["efectos"], "musica": r["musica"] and sin(r["musica"], "ruta"), "avisos": r["avisos"]}
+        "faltantes": r["faltantes"], "efectos": r["efectos"], "musica": r["musica"] and sin(r["musica"], "ruta"), "avisos": r["avisos"]}
 
 
 def poner_capas(capas, tr, rapido):
