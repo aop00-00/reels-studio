@@ -26,7 +26,7 @@ Son sus reglas aprobadas. Lo que corrija se anota en `marca/estilo-notas.md` y s
 4. Mostrar el guion visual en el chat y **esperar el visto bueno**.
 5. Escribir `plan.json` y validarlo con `./reel armar <proyecto> --simular`.
 6. `./reel armar <proyecto> --borrador`, abrir las hojas PNG de `salida/` y corregir.
-7. `./reel armar <proyecto>`. Entregar `salida/<proyecto>.mp4` y el texto de `./reel fotos creditos <proyecto>`. Preguntar qué cambiaría y anotarlo en la memoria de estilo.
+7. `./reel armar <proyecto>`. Entregar `salida/<proyecto>.mp4`, la portada y el texto de `./reel fotos creditos <proyecto>`. Preguntar qué cambiaría y anotarlo en la memoria de estilo.
 
 `armar` termina con la revisión técnica, las hojas (cada plano) y el `control` editorial. Sale con 1 si algo falla: corregir cada ERROR; corregir o explicar cada AVISO.
 
@@ -38,6 +38,8 @@ Otros: `./reel control <proyecto>`, `./reel repetidas <proyecto>` (frases dichas
 - **Notas:** el usuario marca un segundo y escribe qué cambiaría. Cuando diga que dejó notas (y al retomar un proyecto), leer `./reel notas <proyecto>`: dice qué se ve y qué se oye ahí. Tras atender cada una, `./reel notas <proyecto> --lista N --respuesta "qué hice"`; él lo ve en el editor. Una nota también es una corrección para la memoria de estilo.
 - **Editar:** el usuario mueve, recorta, divide y agrega desde ahí; cada cambio se resuelve y se guarda en `plan.json` (operaciones en `scripts/edicion.py`). Antes de tocar un plan que él editó, volver a leerlo. `trabajo/versiones/` guarda copias, siempre una antes de que el editor pise un cambio de Claude. No reescribir el plan entero para un cambio chico: se perdería lo que él ajustó a mano.
 - **Texto y Tomas:** en Texto quita palabras leyendo (lo quitado queda tachado y se recupera) y corrige cómo se escriben; en Tomas ve lo que dijo más de una vez, escucha cada versión y arma el Reel eligiendo frases en orden.
+- **Medios:** además de `recursos/`, busca en la biblioteca y fotos con licencia libre, y las pone arrastrando. Al confirmar «¿es esta persona?», la foto queda verificada: ese es su visto bueno. Lo de la biblioteca queda como toma propia.
+- **Portada y comparar:** en Portada elige el cuadro y el título, y ve cómo queda en su perfil. En «Ver borrador» compara dos lado a lado: se guardan los tres anteriores en `trabajo/borradores/`.
 - La vista previa es fiel en tiempos, encuadre y letras; el sonido y el color `sobrio` son aproximados. Lo exacto está en el borrador, que también se arma desde ahí.
 - `trabajo/editor/` guarda copias ligeras y se puede borrar.
 
@@ -79,6 +81,7 @@ Los tiempos son segundos del Reel final. Donde dice *momento* también vale `{"f
 - `textos`: `estilo` `fecha`, `nombre` (abajo) o `dato`; `duracion` o `hasta`. `\n` parte renglones; desde el segundo van más chicos en `nombre` y `dato`. `y` en píxeles para esquivar una cara.
 - `faltantes`: `[{"que": "tus manos apagando la alarma, 3 s", "inicio": momento, "hasta": momento}]`. Tomas que aún no existen: el editor las marca FALTA y el control avisa; mientras tanto se ve la cámara. Quitar la entrada al poner la toma.
 - `gancho`: `{"texto": "...", "hasta": momento, "y": 300}`, opcional. Se parte solo (máximo 3 renglones; mejor 2) y mientras está no hay subtítulos. `y` en píxeles para librar la cabeza.
+- `portada`: `{"en": momento, "texto": "..."}`, opcional: un cuadro del Reel sin subtítulos y con título. `armar` la deja en `salida/<proyecto>_portada.jpg`; `./reel portada <proyecto>` hace solo eso. Opcionales: `y` (altura del título en píxeles), `zoom`, `imagen_x`/`imagen_y` (0 a 1) y `entera` (toma completa con franjas; lo normal en horizontal). El perfil solo muestra el centro, de 240 a 1680 px de alto. Al publicar, el usuario la sube como portada.
 - `efectos`: `[{"tipo": "golpe|aire|clic", "en": momento, "volumen": 0.3}]`. Ninguno por defecto.
 - `musica`: `{"archivo": "fondo.mp3", "volumen": 0.18}`, de `marca/musica/`. Baja sola con la voz. Su licencia se anota en `marca/musica/creditos.json`, o el control da ERROR: `{"fondo.mp3": {"titulo", "autor", "licencia": "CC BY 4.0", "licencia_url", "fuente_url", "origen": "usuario"}}` (`"origen": "propio"` si la hizo el usuario).
 - `capas`: `[{"archivo": "rotulo.webm", "inicio": momento, "duracion": 2}]`. Animaciones sobre todo el cuadro, sin audio.

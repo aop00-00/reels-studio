@@ -2,10 +2,11 @@
 
 Un servidor en 127.0.0.1, sin internet ni librerías: solo responde al navegador que abrió este programa. Trabaja sobre el
 mismo plan.json que Claude, y cada tiempo sale de montaje.resolver, así que lo que se ve es lo que se va a renderizar."""
-import hashlib, json, math, os, re, secrets, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
+import contextlib, hashlib, json, math, os, re, secrets, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-import control, edicion, frases, montaje, notas
+import biblioteca, control, edicion, frases, fotos, montaje, notas, portada
 from comun import IMAGEN, RAIZ, VIDEO, clips, dentro, escribir, existente, fallo, leer
 from taller import Taller, fuentes
 
@@ -33,6 +34,7 @@ class Editor:
         self.taller = Taller(self.p / "trabajo/editor")
         self.candado = threading.RLock()  # montaje guarda el formato en variables del módulo: un cálculo a la vez
         self.habladas = None, {}  # (tomas, frases ya calculadas)
+        self.traidas = {}  # tramos de la biblioteca copiados en esta sesión
         self.archivos, self.render, self.visto = None, {"estado": "nada"}, time.monotonic()
         self.versiones_d, self.mio, self.copiado = self.p / "trabajo/versiones", None, -math.inf  # mio: lo último que escribió este editor
 
@@ -123,7 +125,8 @@ class Editor:
                   "opciones": {"movimiento": montaje.MOVIMIENTOS, "color": montaje.COLORES, "encuadre": ("llenar", "ajustar"),
                                "motivo": ("mostrar", "probar", "contrastar", "respirar"), "estilo": ("fecha", "nombre", "dato"),
                                "efecto": ("golpe", "aire", "clic")},
-                  "efectos": {t: self.taller.efecto(t)[1] for t in ("golpe", "aire", "clic")}, "borrador": self.borrador()}
+                  "efectos": {t: self.taller.efecto(t)[1] for t in ("golpe", "aire", "clic")}, "borrador": self.borrador(),
+                  "biblioteca": biblioteca.INDICE.is_file()}
             return d
 
     def notas(self, linea):
@@ -219,7 +222,89 @@ class Editor:
                 notas.agregar(self.p, voz, float(d.get("en", 0)), str(d["texto"]))
             return {"notas": notas.ubicar(notas.cargar(self.p), voz)}
 
+    # ---------- portada, biblioteca y fotos ----------
+
+    def portada(self):
+        """El JPG de la portada guardada en el plan; se rehace solo si el plan cambió."""
+        with self.candado:
+            plan, d = leer(self.plan_f), self.p / "trabajo/editor"
+            f = d / f"portada_{huella(self.plan_f)}.jpg"
+            if not f.is_file():
+                for vieja in d.glob("portada_*.jpg"):
+                    vieja.unlink(missing_ok=True)
+                portada.generar(self.p, plan, f)
+            return f
+
+    def comando(self, *args, pesado=False):
+        """Un comando de reel en otro proceso: al terminar devuelve toda la memoria que usó."""
+        with self.taller.pesado if pesado else contextlib.nullcontext():
+            r = subprocess.run([sys.executable, str(RAIZ / "scripts/reel.py"), *map(str, args)], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", env={**os.environ, "PYTHONUTF8": "1"})
+        if r.returncode:
+            fallo(control.motivo((r.stderr.strip() or r.stdout.strip())[-1500:]))
+        return r.stdout
+
+    def buscar(self, d):
+        """Tomas de la biblioteca que se parecen a la descripción."""
+        texto = str(d.get("texto", "")).strip().lstrip("-") or fallo("describe lo que quieres ver")
+        return json.loads(self.comando("biblioteca", "buscar", texto, "--json", "--max", 24, pesado=True))
+
+    def traer(self, d):
+        """Copia el tramo a recursos/. Si está en Drive y hay que descargarlo, primero lo pregunta."""
+        if str(d["video"]).split("/")[0] not in {f["id"] for f in biblioteca.fuentes()}:
+            fallo("ese video no es de tu biblioteca")
+        a = max(float(d["inicio"]), float(d["mejor"]) - 2)
+        z = max(a + 1, min(float(d["fin"]), a + 12))
+        clave = (d["video"], round(a, 2), round(z, 2))
+        if (ya := self.traidas.get(clave)) and (self.p / "recursos" / ya["archivo"]).is_file():
+            return ya  # el mismo tramo dos veces no necesita otra copia
+        base = re.sub(r"[^\w-]+", "_", Path(str(d["video"])).stem)[:40].strip("_") or "toma"
+        hay = {f.stem.lower() for f in (self.p / "recursos").iterdir()}
+        nombre = next(x for x in (base, *(f"{base}_{n}" for n in range(2, 1000))) if x.lower() not in hay)
+        try:
+            dice = self.comando("biblioteca", "traer", self.nombre, d["video"], "--desde", round(a, 2), "--hasta", round(z, 2), "--nombre", nombre,
+                                *(["--descargar"] if d.get("descargar") is True else []))
+        except SystemExit as e:
+            if "--descargar" in str(e):
+                return {"pregunta": control.motivo(e).split(" Si el usuario")[0]}
+            raise
+        m = re.search(r'"archivo": "(.+?)", "desde": ([\d.]+)', dice)
+        self.traidas[clave] = {"archivo": m[1], "desde": float(m[2])}
+        return self.traidas[clave]
+
+    def candidatas(self, d=None):
+        """Las fotos que ya se buscaron, de la búsqueda más nueva a la más vieja. Con 'consulta', busca antes en Commons y Openverse."""
+        dice = ""
+        if d:
+            consulta, persona = (str(d.get(k) or "").strip().lstrip("-") for k in ("consulta", "persona"))
+            dice = self.comando("fotos", "buscar", self.nombre, consulta or persona, *(["--persona", persona] if persona else []))
+        f = self.p / "trabajo/fotos/candidatos.json"
+        reg = leer(f) if f.is_file() else {"busquedas": [], "candidatos": []}
+        ya = {v.get("fuente_url"): k for k, v in fotos.leer_creditos(self.p).items() if (self.p / "recursos" / k).is_file()}
+        grupos = [{"consulta": b["persona"] or b["consulta"], "fotos": [
+            {**{k: c.get(k) for k in ("numero", "titulo", "autor", "fecha", "licencia", "tipo_licencia", "fuente_url", "ancho", "alto", "via")},
+             "mini": f"{c['numero']:03}.jpg", "ya": ya.get(c["fuente_url"])} for c in reg["candidatos"] if b["numeros"][0] <= c["numero"] <= b["numeros"][1]]}
+            for b in reversed(reg["busquedas"])]
+        return {"grupos": grupos[:6], "avisos": [x for x in dice.splitlines() if x.startswith("AVISO")]}
+
+    def elegir_foto(self, d):
+        """El usuario la miró en grande y dijo que es la persona correcta: ese es el visto bueno."""
+        if d.get("confirmada") is not True:
+            fallo("falta confirmar que es la persona correcta")
+        dice = self.comando("fotos", "elegir", self.nombre, int(d["numero"]), "--verificada")
+        m = re.search(r"recursos/(.+?) \d+x\d+ \|", dice) or re.search(r"ya estaba: (.+?)(?:;|$)", dice, re.M) or fallo("no se guardó la foto")
+        return {"archivo": m[1], "avisos": [x.strip() for x in dice.splitlines() if x.startswith(("Aviso", "   chica")) or "FALTA el autor" in x]}
+
     # ---------- borrador ----------
+
+    def borradores(self):
+        """Todo lo que se puede comparar, de lo más nuevo a lo más viejo."""
+        hay = [("salida", self.p / "salida" / f"{self.nombre}{x}.mp4", n) for x, n in (("_borrador", "Borrador"), ("", "Video final"))]
+        d = self.p / "trabajo/borradores"
+        hay += [("anterior", f, "Borrador anterior") for f in (d.glob("*.mp4") if d.is_dir() else [])]
+        hay = sorted((x for x in hay if x[1].is_file()), key=lambda x: -x[1].stat().st_mtime)
+        return {"videos": [{"tipo": t, "archivo": f.name, "nombre": f"{n}, {time.strftime('%H:%M del %d/%m', time.localtime(f.stat().st_mtime))}",
+                            "version": f.stat().st_mtime_ns} for t, f, n in hay]}
 
     def borrador(self):
         f = self.p / "salida" / f"{self.nombre}_borrador.mp4"
@@ -248,7 +333,7 @@ class Editor:
     def ruta(self, tipo, nombre):
         """Solo archivos del proyecto o de la marca, nunca una ruta de fuera."""
         bases = {"original": [self.p / "original"], "medio": [self.p / "recursos", RAIZ / "marca", RAIZ / "marca/musica"],
-                 "salida": [self.p / "salida"], "fuente": [RAIZ / "marca/fuentes"]}.get(tipo) or fallo("tipo desconocido")
+                 "salida": [self.p / "salida"], "foto": [self.p / "trabajo/fotos"], "anterior": [self.p / "trabajo/borradores"], "fuente": [RAIZ / "marca/fuentes"]}.get(tipo) or fallo("tipo desconocido")
         for b in bases:
             if (f := dentro(b, nombre, "archivo")).is_file():
                 return f
@@ -356,7 +441,12 @@ def hacer_peticion(ed, llave):
                 f = dentro(WEB, partes[1] if que else "index.html", "archivo")
                 return self.archivo(f) if f.is_file() else self.responder(404)
             if que == "api":
-                return self.json({"estado": ed.estado, "cambio": ed.cambio, "revision": ed.revision, "versiones": ed.versiones}[partes[1]]())
+                return self.json({"estado": ed.estado, "cambio": ed.cambio, "revision": ed.revision, "versiones": ed.versiones, "fotos": ed.candidatas, "borradores": ed.borradores}[partes[1]]())
+            if que == "portada":
+                return self.archivo(ed.portada())
+            if que == "mini":  # cuadro de la biblioteca: se ve aunque el disco esté desconectado
+                f = biblioteca.carpeta_mini(q["v"]) / f"{int(q['t'])}.jpg"
+                return self.archivo(f, True) if f.is_file() else self.responder(404)
             if que == "efecto" and partes[1] in ("golpe", "aire", "clic"):
                 return self.archivo(ed.taller.efecto(partes[1])[0], True)
             f = ed.ruta(partes[1], partes[2])
@@ -384,7 +474,8 @@ def hacer_peticion(ed, llave):
 
             def hacer():
                 d = json.loads(cuerpo or b"{}")
-                self.json({"/api/nota": ed.poner_nota, "/api/editar": ed.editar, "/api/versiones": ed.versiones, "/api/armar": lambda _: ed.armar()}[self.path](d))
+                self.json({"/api/nota": ed.poner_nota, "/api/editar": ed.editar, "/api/versiones": ed.versiones, "/api/buscar": ed.buscar, "/api/traer": ed.traer,
+                           "/api/fotos": ed.candidatas, "/api/elegir": ed.elegir_foto, "/api/armar": lambda _: ed.armar()}[self.path](d))
             self.atender(hacer)
     return Peticion
 

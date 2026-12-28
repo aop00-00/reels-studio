@@ -196,14 +196,16 @@ rollo.addEventListener('dragover', ev => {
   else { const q = pegar(tiempoEn(ev.clientX), false, {}); decir(ev, q.t, `${trae.archivo}  ${q.que}`); }
 });
 rollo.addEventListener('dragleave', callar);
-rollo.addEventListener('drop', ev => {
+rollo.addEventListener('drop', async ev => {
   if (!trae) return;
   ev.preventDefault();
   callar();
-  const sobre = ev.target.closest('.pieza.broll');
-  if (sobre) hacer('reemplazar', {tipo: 'broll', n: +sobre.dataset.n, archivo: trae.archivo});
-  else hacer('agregar', {tipo: 'broll', archivo: trae.archivo, t: pegar(tiempoEn(ev.clientX), false, {}).t});
+  const sobre = ev.target.closest('.pieza.broll'), n = sobre && +sobre.dataset.n, t = pegar(tiempoEn(ev.clientX), false, {}).t, m = trae;
   trae = null;
+  const listo = m.preparar ? await m.preparar() : m;  // lo de la biblioteca primero se copia al proyecto
+  if (!listo) return;
+  if (sobre) hacer('reemplazar', {tipo: 'broll', n, archivo: listo.archivo, desde: listo.desde});
+  else hacer('agregar', {tipo: 'broll', archivo: listo.archivo, desde: listo.desde, t});
 });
 
 // ---------- encuadrar sobre la imagen ----------

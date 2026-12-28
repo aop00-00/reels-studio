@@ -3,12 +3,15 @@ import {E, $, h, on, api, aviso, ir, elegir, enlace, reloj, cargar, emitir} from
 import {tocar} from './visor.js';
 import {escala, todo, V} from './linea.js';
 import {P, pestanas} from './paneles.js';
-import {inspector, medios} from './inspector.js';
+import {inspector} from './inspector.js';
+import {medios} from './medios.js';
+import {portada} from './portada.js';
+import {comparar} from './comparar.js';
 import {texto, tomas} from './texto.js';
 import {deshacer, rehacer, dividir, quitar, hastaElCursor, alternarIman, cambioDeFuera, volverA} from './editar.js';
 
 const abrirIzq = pestanas('izquierda', [P.guion, texto, tomas, medios, P.notas]);
-pestanas('derecha', [inspector, P.revision]);
+pestanas('derecha', [inspector, portada, P.revision]);
 
 on('estado', () => {
   document.title = `${E.d.proyecto} · Reels Studio`;
@@ -68,6 +71,7 @@ function verBorrador(texto) {
   const b = E.d.borrador;
   if (E.tocando) tocar(false);
   dialogo(h('h3', {style: {marginTop: 0}}, `Borrador de las ${b.hecho}`), h('video', {controls: true, src: `${enlace('archivo', 'salida', b.archivo)}?v=${b.version}`}), texto ? h('pre', {}, texto) : null);
+  $('#dialogo .pie').prepend(h('button', {onclick: comparar}, 'Comparar con otro'));
 }
 $('#ver-borrador').onclick = () => verBorrador();
 $('#armar').onclick = async () => {

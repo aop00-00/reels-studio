@@ -180,6 +180,14 @@ def reanclar(antes, plan, mensajes, crece=0.4, equivale=None):
             quedan.append(d)
         if lista is not None:
             plan[LISTA[tipo]] = quedan
+    if x := plan.get("portada"):
+        t = montaje.momento(x["en"], antes.pals, "portada")
+        n = donde(t, t)
+        if n is None:
+            mensajes.append("La portada usaba un cuadro que quitaste: elige otro")
+            del plan["portada"]
+        else:
+            x["en"] = conservar(x["en"], n, v, 0) or round(min(n, v.total - 0.02), 3)
     if g := plan.get("gancho"):
         z = montaje.momento(g.get("hasta", 3), antes.pals, "gancho", 1)
         r = seguir(0, min(z, antes.total))
@@ -240,7 +248,7 @@ def orilla(p, clip, s, lado):
 def propiedades(p, plan, d, v, msj):
     """Cambia valores de un elemento, del gancho, de la música o del Reel entero; None borra la clave."""
     tipo = d["tipo"]
-    if tipo in ("gancho", "musica"):
+    if tipo in montaje.OBJETOS:
         x = plan.setdefault(tipo, {})
     else:
         x = plan if tipo == "reel" else _elemento(plan, d)[2]
@@ -259,7 +267,7 @@ def propiedades(p, plan, d, v, msj):
 
 
 def quitar(p, plan, d, v, msj):
-    if d["tipo"] in ("gancho", "musica"):
+    if d["tipo"] in montaje.OBJETOS:
         plan.pop(d["tipo"], None)
         return
     lista, n, _ = _elemento(plan, d)
@@ -393,6 +401,9 @@ def agregar(p, plan, d, v, msj):
     if tipo == "gancho":
         plan["gancho"] = {"texto": d.get("texto") or montaje.EJEMPLOS["gancho"], "hasta": ancla_fin(min(3, v.total), v, 0) or round(min(3, v.total), 3)}
         return {"tipo": tipo, "n": 0}
+    if tipo == "portada":  # en segundos: importa el cuadro exacto, no la palabra
+        plan["portada"] = {"texto": (plan.get("gancho") or {}).get("texto", ""), **plan.get("portada", {}), "en": round(t, 3)}
+        return
     if tipo == "musica":
         plan["musica"] = {"archivo": d["archivo"], "volumen": 0.18}
         return {"tipo": tipo, "n": 0}
@@ -445,7 +456,7 @@ def reemplazar(p, plan, d, v, msj):
         for k in ("sonido", "adelanto_sonido", "cola_sonido"):
             x.pop(k, None)
     if not foto:
-        x["desde"] = 0
+        x["desde"] = round(max(0.0, float(d.get("desde") or 0)), 3)
 
 
 # ---------- desde la transcripción: las palabras se nombran por su lugar en la toma ----------

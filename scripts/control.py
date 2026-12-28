@@ -3,7 +3,7 @@ import re, sys
 from urllib.parse import urlparse
 
 from comun import FPS, IMAGEN, RAIZ, existente, fallo, leer
-import montaje
+import montaje, portada
 
 MOTIVOS = ("mostrar", "probar", "contrastar", "respirar")
 ALCANCE, LIMITE = 180, 1200  # segundos: lo que Instagram recomienda a quien no te sigue y lo que deja subir (dic 2026)
@@ -524,6 +524,20 @@ def r_originalidad(l, inf):
         inf.aviso("originalidad", f"{ajeno:.1f} de {l.dur:.1f} s son material ajeno; Instagram pide aporte propio: suma tus tomas")
 
 
+def r_portada(l, inf):
+    if not l.plan.get("portada"):
+        return inf.omitir("la portada: el plan no tiene 'portada'; Instagram pondrá un cuadro cualquiera")
+    try:
+        c = portada.medir(l.plan)
+    except SystemExit as e:
+        return inf.error("portada", motivo(e))
+    _, y0, _, y1 = portada.PERFIL
+    if c and (c[1] < y0 + 24 or c[3] > y1 - 24):
+        inf.aviso("portada", f"en el perfil se ve de {y0} a {y1} px de alto y el título va de {c[1]} a {c[3]}: muévelo con 'y'")
+    if l.plan["portada"].get("texto") in montaje.EJEMPLOS.values():
+        inf.error("portada", f"«{l.plan['portada']['texto']}» es el texto de ejemplo del editor: escribe el tuyo o quítalo")
+
+
 def r_faltantes(l, inf):
     for d in [*(l.linea.get("textos") or []), l.linea.get("gancho") or {}]:
         if d.get("texto") in montaje.EJEMPLOS.values():
@@ -535,7 +549,7 @@ def r_faltantes(l, inf):
 REVISIONES = [("faltantes", r_faltantes), ("gancho", r_gancho), ("duración", r_duracion), ("tiempos", None), ("archivos", None), ("montaje", None), ("repetición", r_repetidos),
               ("motivos", r_motivos), ("movimiento", r_movimiento), ("ritmo", r_ritmo), ("textos", r_textos),
               ("zona segura", r_zona), ("cortes", r_palabras), ("créditos", r_creditos), ("datos", r_datos),
-              ("resolución", r_resolucion), ("originalidad", r_originalidad)]
+              ("resolución", r_resolucion), ("originalidad", r_originalidad), ("portada", r_portada)]
 
 
 def analizar(nombre):

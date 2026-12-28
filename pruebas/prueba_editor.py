@@ -1,8 +1,9 @@
 import http.client, json, threading, time, unittest
+from unittest import mock
 
 from base import Caso
-import editor, notas
-from comun import escribir, ff, leer
+import biblioteca, editor, notas
+from comun import escribir, fallo, ff, leer
 
 
 class ConServidor(Caso):
@@ -174,6 +175,69 @@ class Notas(ConServidor):
         self.assertEqual(self.reel("notas", self.nombre, "--lista", n["id"], "--respuesta", "listo")[0], 0)
         self.assertEqual(notas.cargar(self.p)[-1]["estado"], "resuelta")
         self.assertEqual(self.pedir("/api/nota", {"id": n["id"], "borrar": True})[1]["notas"], [])
+
+
+class Medios(ConServidor):
+    """Portada, biblioteca, fotos y borradores. Buscar de verdad necesita el modelo o internet: aquí se simula ese comando."""
+
+    def test_portada_se_rehace_solo_si_cambia_el_plan(self):
+        self.plan()
+        self.assertEqual(self.pedir("/portada")[0].status, 400)
+        self.plan(portada={"en": 1, "texto": "Uno"})
+        r, uno = self.pedir("/portada")
+        self.assertEqual((r.status, uno[:2]), (200, b"\xff\xd8"))
+        f = next((self.p / "trabajo/editor").glob("portada_*.jpg"))
+        nacio = f.stat().st_mtime_ns
+        self.pedir("/portada")
+        self.assertEqual(f.stat().st_mtime_ns, nacio)
+        self.plan(portada={"en": 1, "texto": "Dos"})
+        self.assertNotEqual(self.pedir("/portada")[1], uno)
+        self.assertEqual(len(list((self.p / "trabajo/editor").glob("portada_*.jpg"))), 1)
+
+    def test_traer_de_la_biblioteca(self):
+        self.plan()
+        pide = {"video": "disco/tomas/Mi pista (2).mp4", "inicio": 3, "fin": 40, "mejor": 9}
+        self.assertIn("no es de tu biblioteca", self.pedir("/api/traer", pide)[1]["error"])
+        llamadas = []
+
+        def comando(*a, **_):
+            llamadas.append(a)
+            if "--descargar" not in a:
+                fallo("Mi pista (2).mp4 está en Google Drive y pesa 2.0 GB: leerlo lo descarga. Si el usuario está de acuerdo, repite con --descargar")
+            n = a[a.index("--nombre") + 1]
+            (self.p / "recursos" / f"{n}.mp4").write_bytes(b"x")
+            return f'en plan.json usa "archivo": "{n}.mp4", "desde": 0.50\n'
+        with mock.patch.object(biblioteca, "fuentes", lambda: [{"id": "disco"}]), mock.patch.object(self.ed, "comando", comando):
+            d = self.pedir("/api/traer", pide)[1]
+            self.assertIn("2.0 GB", d["pregunta"])  # nada se descarga sin preguntar
+            self.assertNotIn("--descargar", d["pregunta"])
+            d = self.pedir("/api/traer", {**pide, "descargar": True})[1]
+            self.assertEqual(d, {"archivo": "Mi_pista_2.mp4", "desde": 0.5})
+            self.assertEqual([llamadas[-1][k] for k in (5, 7)], [7, 19])  # 12 s alrededor de lo mejor, no los 37
+            self.pedir("/api/traer", {**pide, "descargar": True})
+            self.assertEqual(len(llamadas), 2)  # el mismo tramo no se copia otra vez
+
+    def test_fotos_piden_confirmar_a_la_persona(self):
+        self.plan()
+        c = {"numero": 4, "titulo": "Foto", "autor": "A", "licencia": "CC0", "tipo_licencia": "libre", "fuente_url": "u", "ancho": 9, "alto": 9, "via": ["texto"]}
+        (self.p / "trabajo/fotos").mkdir(exist_ok=True)
+        escribir(self.p / "trabajo/fotos/candidatos.json", {"siguiente": 5, "busquedas": [{"consulta": "x", "persona": "Quien", "numeros": [4, 4]}], "candidatos": [c]})
+        g = self.pedir("/api/fotos")[1]["grupos"]
+        self.assertEqual((g[0]["consulta"], g[0]["fotos"][0]["mini"], g[0]["fotos"][0]["ya"]), ("Quien", "004.jpg", None))
+        with mock.patch.object(self.ed, "comando", lambda *a, **_: "4. recursos/foto-buena.jpg 100x90 | CC0 | A\n   chica para llenar el cuadro\n"):
+            self.assertIn("confirmar", self.pedir("/api/elegir", {"numero": 4})[1]["error"])
+            d = self.pedir("/api/elegir", {"numero": 4, "confirmada": True})[1]
+        self.assertEqual(d, {"archivo": "foto-buena.jpg", "avisos": ["chica para llenar el cuadro"]})
+
+    def test_borradores_del_mas_nuevo_al_mas_viejo(self):
+        self.plan()
+        (self.p / "trabajo/borradores").mkdir(exist_ok=True)
+        (self.p / "trabajo/borradores/20260101-100000.mp4").write_bytes(b"viejo")
+        time.sleep(0.02)
+        (self.p / f"salida/{self.nombre}_borrador.mp4").write_bytes(b"nuevo")
+        vs = self.pedir("/api/borradores")[1]["videos"]
+        self.assertEqual([v["tipo"] for v in vs], ["salida", "anterior"])
+        self.assertEqual([self.pedir(f"/archivo/{v['tipo']}/{v['archivo']}")[1] for v in vs], [b"nuevo", b"viejo"])
 
 
 if __name__ == "__main__":

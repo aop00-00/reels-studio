@@ -116,4 +116,4 @@ Si no puedes escribir la `razon` sin decir «para que no se vea vacío», esa to
    - [ ] Ningún dato, cita o imagen es inventado.
 6. Corrige, vuelve a mirar y solo entonces haz el render final.
 
-Una hoja no permite oír el ritmo ni la mezcla. Dilo al entregar y pide al usuario que lo vea una vez en el celular con sonido. Entrega la ruta del video, qué decisiones tomaste, los avisos que dejaste y los créditos para la descripción. Pregunta qué cambiaría y anótalo en `marca/estilo-notas.md`; si una corrección ya salió en otro Reel, propón la regla.
+Una hoja no permite oír el ritmo ni la mezcla. Dilo al entregar y pide al usuario que lo vea una vez en el celular con sonido. Propón una portada (`portada` en el plan): un cuadro con la cara nítida o que intrigue, y un título de 2 a 5 palabras que no repita el gancho entero; mira el JPG. Entrega la ruta del video y de la portada, qué decisiones tomaste, los avisos que dejaste y los créditos para la descripción. Pregunta qué cambiaría y anótalo en `marca/estilo-notas.md`; si una corrección ya salió en otro Reel, propón la regla.

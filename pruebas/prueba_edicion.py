@@ -197,6 +197,18 @@ class Operaciones(Caso):
         b, c = antes["broll"][0], self.r["broll"][0]
         self.assertAlmostEqual(c["e"] - c["a"], b["e"] - b["a"], delta=2)
 
+    def test_la_portada_sigue_a_su_cuadro(self):
+        plan = self.hacer("agregar", tipo="portada", t=6)
+        self.assertEqual(plan["portada"]["texto"], "")
+        plan = self.hacer("propiedades", plan, tipo="portada", cambios={"texto": "Solo"})
+        con = plan["portada"]["en"]
+        corto = self.hacer("quitar_palabras", plan, rangos=[{"corte": 0, "de": 0, "a": self.k("a.mp4", "solo.")}])
+        self.assertLess(corto["portada"]["en"], con - 1)
+        self.assertEqual(corto["portada"]["texto"], "Solo")
+        sin = self.hacer("quitar", plan, tipo="corte", n=0)  # se quitó la toma donde estaba
+        self.assertNotIn("portada", sin)
+        self.assertTrue(any("portada" in x for x in self.dice), self.dice)
+
     def test_todo_el_reel_no_se_puede_borrar(self):
         p = self.hacer("quitar", tipo="corte", n=0)
         with self.assertRaises(SystemExit):

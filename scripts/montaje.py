@@ -20,7 +20,7 @@ trabajo/linea.json describe el resultado. Tiempos en segundos del Reel final sal
  capas      [{archivo, inicio, fin}]            efectos [{tipo, en, volumen}]
  musica     null o {archivo, volumen}           avisos [texto]
 """
-import difflib, functools, io, itertools, math, os, re, subprocess, sys, unicodedata
+import difflib, functools, io, itertools, math, os, re, subprocess, sys, time, unicodedata
 
 from pathlib import Path
 
@@ -56,7 +56,7 @@ LISTAS = {
     "faltantes": "que inicio duracion hasta",
 }
 SINGULAR = {"cortes": "corte", "faltantes": "faltante"}
-OBJETOS = {"gancho": "texto hasta y", "musica": "archivo volumen"}
+OBJETOS = {"gancho": "texto hasta y", "musica": "archivo volumen", "portada": "en texto y zoom imagen_x imagen_y entera"}
 OTRAS = ("formato", "tipografia", "subtitulos", "correcciones", "pausa_maxima", "aire")
 
 
@@ -1102,11 +1102,14 @@ def resolver(p, plan, marca):
         musica = {"ruta": recurso(p, m["archivo"], True), "archivo": m["archivo"], "volumen": numero(m, "volumen", "musica", 0.18, 0, 2)}
         if not info(musica["ruta"])["audio"]:
             fallo(f"musica: {m['archivo']} no tiene audio")
+    portada = momento(plan["portada"].get("en"), pals, "portada") if plan.get("portada") else None
+    if portada is not None and not 0 <= portada < total:
+        fallo(f"portada: el segundo {portada:.2f} está fuera del Reel")
     avisos += [f"la cámara se ve solo {(e - a) / FPS:.2f} s en {a / FPS:.2f} s: parece un error, mueve o alarga el B-roll vecino"
                for tipo, _, a, e, _ in segs if brs and tipo == "camara" and e - a < 7]
     medir_textos({"textos": textos, "gancho": gancho, "subs": subs}, marca)
     return {"ts": ts, "guardar": guardar, "cuadros": cuadros, "total": total, "pals": pals, "broll": brs, "textos": textos, "gancho": gancho, "subs": subs,
-            "faltantes": faltan, "efectos": efs, "capas": capas, "avisos": avisos, "segs": segs, "musica": musica}
+            "faltantes": faltan, "efectos": efs, "capas": capas, "avisos": avisos, "segs": segs, "musica": musica, "portada": portada}
 
 
 def linea(r, nombre, borrador, salida):
@@ -1129,7 +1132,7 @@ def linea(r, nombre, borrador, salida):
                   for b in r["broll"]],
         "subtitulos": [sin(x, "pal") for x in r["subs"]], "textos": r["textos"], "gancho": r["gancho"] and sin(r["gancho"], "y"),
         "capas": [{**sin(c, "ruta"), "inicio": round(c["inicio"], 3), "fin": round(c["fin"], 3)} for c in r["capas"]],
-        "faltantes": r["faltantes"], "efectos": r["efectos"], "musica": r["musica"] and sin(r["musica"], "ruta"), "avisos": r["avisos"]}
+        "faltantes": r["faltantes"], "efectos": r["efectos"], "musica": r["musica"] and sin(r["musica"], "ruta"), "portada": r["portada"], "avisos": r["avisos"]}
 
 
 def poner_capas(capas, tr, rapido):
@@ -1196,6 +1199,17 @@ def con_franjas(f, destino, rapido):
        *codec(rapido, 19), *BT709, "-movflags", "+faststart", destino)
 
 
+def guardar_anterior(f, cuantos=3):
+    """Aparta el borrador que se va a reemplazar, para poder compararlos. Se quedan los últimos."""
+    if not f.is_file():
+        return
+    d = f.parent.parent / "trabajo/borradores"
+    d.mkdir(exist_ok=True)
+    os.replace(f, d / f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(f.stat().st_mtime))}.mp4")
+    for viejo in sorted(d.glob("*.mp4"))[:-cuantos]:
+        viejo.unlink()
+
+
 def armar(nombre, borrador=False, simular=False):
     """Renderiza el Reel y devuelve la ruta del mp4 (o None con simular). En horizontal deja además el 16:9 al lado."""
     p = existente(nombre)
@@ -1240,6 +1254,8 @@ def armar(nombre, borrador=False, simular=False):
               "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vf]")
     ff("-filter_complex_threads", "2", *video, *ent, "-filter_complex", ";".join(fc), "-map", "[vf]", "-map", "[af]", "-r", FPS, "-frames:v", r["cuadros"],
        "-t", f"{r['total']:.4f}", *codec(borrador, 20), *BT709, "-c:a", "pcm_s16le", "mezcla.mov", cwd=tr)
+    if borrador:
+        guardar_anterior(salida)
     if suena:
         correr([sys.executable, FFS / "loudness.py", tr / "mezcla.mov", "-I", "-14", "--tp", "-1.5", "--audio-bitrate",
                 "192k", "-o", entero, "--overwrite"])
