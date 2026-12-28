@@ -1,21 +1,21 @@
 // Arranque, atajos, sondeo de cambios y borrador.
-import {E, $, h, on, emitir, api, aviso, ir, elegir, enlace, reloj} from './base.js';
+import {E, $, h, on, api, aviso, ir, elegir, enlace, reloj, cargar, emitir} from './base.js';
 import {tocar} from './visor.js';
 import {escala, todo, V} from './linea.js';
 import {P, pestanas} from './paneles.js';
+import {inspector, medios} from './inspector.js';
+import {deshacer, rehacer, dividir, quitar, hastaElCursor, alternarIman, cambioDeFuera, volverA} from './editar.js';
 
-const abrirIzq = pestanas('izquierda', [P.guion, P.notas]);
-pestanas('derecha', [P.detalle, P.revision]);
+const abrirIzq = pestanas('izquierda', [P.guion, medios, P.notas]);
+pestanas('derecha', [inspector, P.revision]);
 
-export async function cargar() {
-  E.d = await api('estado');
+on('estado', () => {
   document.title = `${E.d.proyecto} · Reels Studio`;
   $('#titulo').textContent = E.d.proyecto;
   $('#subtitulo').textContent = E.d.formato + (E.d.linea ? ` · ${E.d.linea.duracion.toFixed(1)} s · letra ${E.d.linea.tipografia}` : '');
   $('#ver-borrador').hidden = !E.d.borrador;
   $('#armar').disabled = !E.d.linea;
-  emitir('estado');
-}
+});
 
 on('tiempo', () => { $('#tiempo').textContent = `${reloj(E.t)} / ${reloj(E.d?.linea?.duracion ?? 0)}`; });
 on('tocando', () => { $('#tocar').textContent = E.tocando ? '⏸' : '▶'; });
@@ -35,9 +35,19 @@ $('#ajustar').onclick = todo;
 export const ATAJOS = {
   ' ': () => tocar(), k: () => tocar(), n: escribirNota, '+': () => escala(V.pxs * 1.5), '-': () => escala(V.pxs / 1.5), 0: todo, Home: () => ir(0), End: () => ir(E.d.linea.duracion),
   ArrowLeft: ev => ir(E.t - (ev.shiftKey ? 1 : 1 / 30)), ArrowRight: ev => ir(E.t + (ev.shiftKey ? 1 : 1 / 30)), Escape: () => elegir(null),
+  j: () => ir(E.t - 2), l: () => ir(E.t + 2), c: dividir, q: () => hastaElCursor('a'), w: () => hastaElCursor('z'), s: alternarIman, Delete: quitar, Backspace: quitar,
+  'Ctrl+z': ev => ev.shiftKey ? rehacer() : deshacer(), 'Ctrl+y': rehacer, '?': ayuda,
 };
+function ayuda() {
+  const filas = [['Espacio', 'reproducir o parar'], ['← →', 'un cuadro; con Mayús, un segundo'], ['J  L', 'dos segundos atrás o adelante'], ['C', 'partir en el cursor'], ['Q  W', 'recortar el inicio o el final hasta el cursor'],
+    ['Supr', 'quitar lo elegido'], ['Ctrl+Z', 'deshacer; con Mayús, rehacer'], ['S', 'imán'], ['N', 'nota para Claude'], ['+  −  0', 'acercar, alejar, ver todo'],
+    ['Alt y arrastrar un B-roll', 'elegir otro trozo del mismo clip'], ['Arrastrar la imagen', 'encuadrar; la rueda acerca']];
+  dialogo(h('h3', {style: {marginTop: 0}}, 'Atajos'), h('dl', {}, ...filas.flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])));
+}
+$('#ayuda').onclick = ayuda;
 document.addEventListener('keydown', ev => {
   if (ev.target.closest('textarea,input:not([type=range]):not([type=checkbox]),select,dialog') || ev.altKey || !E.d?.linea) return;
+  if (ev.target.type === 'range' && /^(Arrow|Home|End)/.test(ev.key)) return;
   const f = ATAJOS[(ev.ctrlKey || ev.metaKey ? 'Ctrl+' : '') + (ev.key.length === 1 ? ev.key.toLowerCase() : ev.key)];
   if (!f || ev.target.closest('button') && ev.key === ' ') return;
   ev.preventDefault();
@@ -63,6 +73,20 @@ $('#armar').onclick = async () => {
   try { render = await api('armar', {}); pintarAvance({avance: {}, cola: []}); } catch (e) { aviso(e.message, true); }
 };
 
+// ---------- versiones ----------
+
+async function versiones(guardar) {
+  let vs;
+  try { vs = (await api('versiones', guardar)).versiones; } catch (e) { return aviso(e.message, true); }
+  const nombre = h('input', {placeholder: 'Ponle nombre a la versión actual', maxLength: 40, style: {flex: 1}});
+  dialogo(h('h3', {style: {marginTop: 0}}, 'Versiones del plan'),
+    h('form', {style: {display: 'flex', gap: '8px', marginBottom: '10px'}, onsubmit: ev => { ev.preventDefault(); versiones({nombre: nombre.value}); }}, nombre, h('button', {className: 'fuerte'}, 'Guardar')),
+    vs.length ? h('div', {className: 'versiones'}, ...vs.map(v => h('div', {}, h('div', {}, v.nombre ? h('b', {}, v.nombre + ' ') : null, h('span', {className: 'suave'}, `${v.hecho} · ${v.cortes} cortes, ${v.broll} de B-roll, ${v.textos} textos`)),
+      h('button', {onclick: async () => { if (await volverA(v.archivo)) { $('#dialogo').close(); aviso('Listo. La versión que tenías también quedó guardada'); } }}, 'Volver a esta'))))
+      : h('p', {className: 'suave'}, 'Todavía no hay. El editor guarda una sola cada pocos minutos y antes de pisar un cambio de Claude.'));
+}
+$('#versiones').onclick = () => versiones();
+
 // ---------- sondeo ----------
 
 let render = {estado: 'nada'}, visto = null, cerrado = false;
@@ -74,7 +98,7 @@ function pintarAvance(c) {
 }
 async function sondear() {
   try {
-    const c = await api('cambio');
+    const antes = E.ediciones, c = await api('cambio'), propio = E.editando || E.ediciones !== antes;  // el cambio pudo hacerlo esta misma página
     if (cerrado) { cerrado = false; aviso('El editor volvió'); }
     if (render.estado === 'armando' && c.render.estado !== 'armando') {
       render = c.render;
@@ -87,7 +111,8 @@ async function sondear() {
     if ([...E.copias].some(f => !faltan.has(f))) emitir('copias');
     E.copias = faltan;
     for (const [f, e] of Object.entries(c.errores)) if (!E['error ' + f]) { E['error ' + f] = true; aviso(e, true); }
-    if (visto && c.base !== E.d.base) { await cargar(); aviso('El plan cambió fuera del editor: ya ves la versión nueva'); }
+    if (visto && c.base !== E.d.base && !propio) { const plan = E.d.plan; await cargar(); cambioDeFuera(plan); emitir('seleccion'); aviso('El plan cambió fuera del editor: ya ves la versión nueva'); }
+    else if (visto && c.archivos !== visto.archivos && !propio) await cargar();
     else if (visto && c.notas !== visto.notas) { E.d.notas = (await api('nota', {})).notas; emitir('notas'); }
     visto = c;
   } catch (e) {

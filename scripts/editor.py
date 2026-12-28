@@ -2,10 +2,10 @@
 
 Un servidor en 127.0.0.1, sin internet ni librerías: solo responde al navegador que abrió este programa. Trabaja sobre el
 mismo plan.json que Claude, y cada tiempo sale de montaje.resolver, así que lo que se ve es lo que se va a renderizar."""
-import hashlib, json, os, re, secrets, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
+import hashlib, json, math, os, re, secrets, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import control, montaje, notas
+import control, edicion, montaje, notas
 from comun import IMAGEN, RAIZ, VIDEO, clips, dentro, escribir, existente, fallo, leer
 from taller import Taller, fuentes
 
@@ -14,6 +14,7 @@ TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm", ".flac": "audio/flac", ".wav": "audio/wav",
          ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".ttf": "font/ttf", ".otf": "font/otf"}
 MUSICA = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
+VERSIONES, CADA = 40, 180  # cuántas copias de plan.json se guardan y cada cuántos segundos, como mucho
 OCIO = 30 * 60  # segundos sin una página abierta para cerrarse solo
 
 
@@ -32,6 +33,7 @@ class Editor:
         self.taller = Taller(self.p / "trabajo/editor")
         self.candado = threading.RLock()  # montaje guarda el formato en variables del módulo: un cálculo a la vez
         self.archivos, self.render, self.visto = None, {"estado": "nada"}, time.monotonic()
+        self.versiones_d, self.mio, self.copiado = self.p / "trabajo/versiones", None, -math.inf  # mio: lo último que escribió este editor
 
     # ---------- lectura ----------
 
@@ -59,6 +61,10 @@ class Editor:
         d["cortes"] = [{"x": c.get("x", 0.5), "y": c.get("y", 0.5), "zoom": c.get("zoom", 1), "color": montaje.color_de(c, "corte"), "clip": c["clip"]}
                        for c in plan["cortes"]]
         e = marca["subtitulos"]
+        for t, x in zip(r["textos"], d["textos"]):
+            x["y"] = t.get("y", marca["textos"][t["estilo"]]["y"])
+        if r["gancho"]:
+            d["gancho"]["y"] = r["gancho"]["y"]
         d |= {"dibujo": montaje.dibujo(r, marca), "tipografia": marca["tipografia"],
               "letra": {"color": e["color"], "borde": e["borde"], "grosor": e["grosor_borde"], "sombra": e.get("sombra", 0.6)}}
         return d
@@ -127,8 +133,67 @@ class Editor:
         """Lo que la página pregunta cada par de segundos."""
         self.visto = time.monotonic()
         t = self.taller
-        return {"base": huella(self.plan_f), "notas": huella(self.p / "notas.json"), "render": self.render, "avance": dict(t.avance),
+        hay = sorted((f.name, f.stat().st_size) for d in ("original", "recursos") for f in (self.p / d).iterdir() if f.is_file())
+        return {"base": huella(self.plan_f), "archivos": hashlib.sha1(repr(hay).encode()).hexdigest()[:16], "notas": huella(self.p / "notas.json"), "render": self.render, "avance": dict(t.avance),
                 "cola": [f.name for f in list(t.cola)], "errores": dict(t.errores)}
+
+    # ---------- edición ----------
+
+    def editar(self, d):
+        """Aplica una operación, o pone un plan completo (deshacer, volver a una versión). Si no se puede armar, no se guarda nada."""
+        with self.candado:
+            self.refrescar()
+            if d.get("base") != huella(self.plan_f):
+                raise Conflicto("El plan cambió fuera del editor. Ya ves la versión nueva: repite el cambio")
+            dice, elegido = [], None
+            if d.get("version"):
+                nuevo = leer(dentro(self.versiones_d, d["version"], "versión"))
+            elif d.get("op") == "empezar":
+                nuevo = edicion.empezar(self.p) if not self.plan_f.is_file() else fallo("este proyecto ya tiene plan")
+            elif "plan" in d:
+                nuevo = d["plan"]
+            else:
+                nuevo, dice, elegido = edicion.aplicar(self.p, leer(self.plan_f), d["op"], d["datos"])
+            linea = self.vista(nuevo)
+            self.guardar(nuevo, bool(d.get("version")))
+            return {"plan": nuevo, "linea": linea, "base": self.mio, "dice": dice, "elegido": elegido, "formato": montaje.FORMATO, "notas": self.notas(linea)}
+
+    def guardar(self, plan, seguro=False):
+        """Antes de escribir, deja copia de lo que había: siempre si lo escribió otro (Claude o el usuario a mano) y cada pocos minutos."""
+        if self.plan_f.is_file() and (seguro or huella(self.plan_f) != self.mio or time.monotonic() - self.copiado > CADA):
+            self.copiar()
+        escribir(self.plan_f, plan)
+        self.mio = huella(self.plan_f)
+
+    def copiar(self, nombre=""):
+        """Copia plan.json a trabajo/versiones/. Las que tienen nombre no se borran solas."""
+        self.versiones_d.mkdir(parents=True, exist_ok=True)
+        datos = self.plan_f.read_bytes()
+        todas = sorted(self.versiones_d.glob("*.json"))
+        self.copiado = time.monotonic()
+        if not nombre and todas and todas[-1].read_bytes() == datos:
+            return
+        nombre = re.sub(r"[^\w -]", "", nombre).strip()[:40]
+        f = self.versiones_d / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() // 1_000_000 % 1000:03d}{'_' + nombre if nombre else ''}.json"
+        f.write_bytes(datos)
+        for vieja in [x for x in todas if "_" not in x.stem][:-VERSIONES + 1]:
+            vieja.unlink()
+
+    def versiones(self, d=None):
+        """De la más nueva a la más vieja. Con 'nombre', guarda antes la actual."""
+        with self.candado:
+            if d and self.plan_f.is_file():
+                self.copiar(str(d.get("nombre") or "sin nombre"))
+            out = []
+            for f in sorted(self.versiones_d.glob("*.json"), reverse=True) if self.versiones_d.is_dir() else []:
+                fecha, _, nombre = f.stem.partition("_")
+                try:
+                    plan = leer(f)
+                    que = {k: len(plan.get(k, [])) for k in ("cortes", "broll", "textos")}
+                except (SystemExit, AttributeError):
+                    continue
+                out.append({"archivo": f.name, "nombre": nombre, "hecho": time.strftime("%H:%M:%S del %d/%m", time.strptime(fecha[:15], "%Y%m%d-%H%M%S")), **que})
+            return {"versiones": out}
 
     # ---------- notas ----------
 
@@ -281,7 +346,7 @@ def hacer_peticion(ed, llave):
                 f = dentro(WEB, partes[1] if que else "index.html", "archivo")
                 return self.archivo(f) if f.is_file() else self.responder(404)
             if que == "api":
-                return self.json({"estado": ed.estado, "cambio": ed.cambio, "revision": ed.revision}[partes[1]]())
+                return self.json({"estado": ed.estado, "cambio": ed.cambio, "revision": ed.revision, "versiones": ed.versiones}[partes[1]]())
             if que == "efecto" and partes[1] in ("golpe", "aire", "clic"):
                 return self.archivo(ed.taller.efecto(partes[1])[0], True)
             f = ed.ruta(partes[1], partes[2])
@@ -309,7 +374,7 @@ def hacer_peticion(ed, llave):
 
             def hacer():
                 d = json.loads(cuerpo or b"{}")
-                self.json({"/api/nota": ed.poner_nota, "/api/armar": lambda _: ed.armar()}[self.path](d))
+                self.json({"/api/nota": ed.poner_nota, "/api/editar": ed.editar, "/api/versiones": ed.versiones, "/api/armar": lambda _: ed.armar()}[self.path](d))
             self.atender(hacer)
     return Peticion
 

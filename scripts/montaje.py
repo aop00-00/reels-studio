@@ -35,6 +35,7 @@ FUNDO = "141414"
 DESTELLO = 15  # cuadros: ver la cámara menos de medio segundo junto a un B-roll parece error
 AHORRO = 0.25  # segundos: por menos no vale la pena un salto en la cara
 COLORES = ("ninguno", "sobrio", "archivo", "cine")
+EJEMPLOS = {"texto": "Escribe aquí", "gancho": "Escribe el gancho"}  # lo que pone el editor hasta que el usuario escribe
 # Lienzo, color de partida y zona donde nada estorba. En horizontal el margen derecho libra los botones de Instagram.
 FORMATOS = {"vertical": {"lienzo": (1080, 1920), "color": "ninguno", "segura": (90, 270, 890, 1480)},
             "horizontal": {"lienzo": (1920, 1080), "color": "cine", "segura": (160, 70, 1690, 1010)}}
@@ -1104,7 +1105,7 @@ def resolver(p, plan, marca):
     avisos += [f"la cámara se ve solo {(e - a) / FPS:.2f} s en {a / FPS:.2f} s: parece un error, mueve o alarga el B-roll vecino"
                for tipo, _, a, e, _ in segs if brs and tipo == "camara" and e - a < 7]
     medir_textos({"textos": textos, "gancho": gancho, "subs": subs}, marca)
-    return {"ts": ts, "cuadros": cuadros, "total": total, "pals": pals, "broll": brs, "textos": textos, "gancho": gancho, "subs": subs,
+    return {"ts": ts, "guardar": guardar, "cuadros": cuadros, "total": total, "pals": pals, "broll": brs, "textos": textos, "gancho": gancho, "subs": subs,
             "faltantes": faltan, "efectos": efs, "capas": capas, "avisos": avisos, "segs": segs, "musica": musica}
 
 

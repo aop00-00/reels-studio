@@ -101,7 +101,7 @@ function ranura(s, ocupadas) {
 }
 
 let video = {};
-function pintar() {
+export function pintar() {
   const L = E.d?.linea;
   if (!L) return;
   const i = Math.max(0, L.segmentos.findIndex(s => E.t < s.fin - 1e-6)), ultimo = E.t >= L.duracion - 1e-6;

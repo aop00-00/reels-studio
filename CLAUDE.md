@@ -36,6 +36,7 @@ Otros: `./reel control <proyecto>`, `./reel lista`, `./reel revisar <mp4>` (la h
 `./reel editor <proyecto>` abre el Reel en `127.0.0.1`, sin internet: vista previa, línea del tiempo, guion en tarjetas, notas y revisión. Ejecutarlo en segundo plano y darle al usuario la dirección que imprime (lleva una llave: no publicarla). Se cierra solo tras 30 minutos sin la página abierta. `--sin-abrir` no abre el navegador.
 - Trabaja sobre el mismo `plan.json`: si Claude lo cambia, la página se actualiza sola.
 - **Notas:** el usuario marca un segundo y escribe qué cambiaría. Cuando diga que dejó notas (y al retomar un proyecto), leer `./reel notas <proyecto>`: dice qué se ve y qué se oye ahí. Tras atender cada una, `./reel notas <proyecto> --lista N --respuesta "qué hice"`; él lo ve en el editor. Una nota también es una corrección para la memoria de estilo.
+- **Editar:** el usuario mueve, recorta, divide y agrega desde ahí; cada cambio se resuelve y se guarda en `plan.json` (operaciones en `scripts/edicion.py`). Antes de tocar un plan que él editó, volver a leerlo. `trabajo/versiones/` guarda copias, siempre una antes de que el editor pise un cambio de Claude. No reescribir el plan entero para un cambio chico: se perdería lo que él ajustó a mano.
 - La vista previa es fiel en tiempos, encuadre y letras; el sonido y el color `sobrio` son aproximados. Lo exacto está en el borrador, que también se arma desde ahí.
 - `trabajo/editor/` guarda copias ligeras y se puede borrar.
 

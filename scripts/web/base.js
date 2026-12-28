@@ -53,6 +53,20 @@ export function ir(t, seguir = false) {
   emitir('tiempo', seguir);
 }
 
+export async function cargar() {
+  E.d = await api('estado');
+  if (!datosDe(E.sel)) E.sel = null;
+  emitir('estado');
+}
+
+/** Lo resuelto por el montaje para una pieza elegida: {tipo, n}. */
+export function datosDe(sel) {
+  const L = E.d?.linea;
+  if (!sel || !L) return null;
+  return {broll: () => L.broll.find(b => b.n === sel.n), corte: () => L.cortes[sel.n], texto: () => L.textos.find(t => t.n === sel.n), gancho: () => L.gancho, efecto: () => L.efectos[sel.n],
+    musica: () => L.musica, capa: () => L.capas[sel.n], faltante: () => L.faltantes.find(f => f.n === sel.n), sub: () => L.subtitulos[sel.n]}[sel.tipo]?.() || null;
+}
+
 export function elegir(sel) {
   E.sel = sel;
   emitir('seleccion');

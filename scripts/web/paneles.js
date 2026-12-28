@@ -1,5 +1,5 @@
 // Paneles laterales: guion en tarjetas, notas, detalle de lo elegido y revisión.
-import {E, $, h, on, emitir, api, aviso, ir, elegir, cuadro, reloj, oido, NOMBRE} from './base.js';
+import {E, $, h, on, emitir, api, aviso, ir, elegir, cuadro, reloj, oido} from './base.js';
 
 /** Pestañas de un lado. Cada una: {id, nombre, pintar(cuerpo), cuando: [eventos]}. */
 export function pestanas(lado, lista) {
@@ -35,7 +35,8 @@ function planos() {
 
 function guion(cuerpo) {
   const L = E.d.linea;
-  if (!L) return cuerpo.replaceChildren(h('p', {className: 'suave'}, E.d.error || 'Sin plan todavía.'));
+  if (!L) return cuerpo.replaceChildren(h('p', {className: 'suave'}, E.d.error || 'Este proyecto aún no tiene plan. Claude puede proponerte uno, o puedes empezar con las tomas enteras y recortar.'),
+    E.d.plan || E.d.error ? '' : h('button', {className: 'fuerte', disabled: !E.d.tomas.length, onclick: () => emitir('empezar')}, 'Empezar con las tomas enteras'));
   cuerpo.classList.toggle('ancha', L.ancho > L.alto);
   cuerpo.replaceChildren(h('p', {className: 'suave'}, `${L.duracion.toFixed(1)} s · ${L.segmentos.length} planos · ${L.broll.length} de B-roll` + (L.faltantes.length ? ` · faltan ${L.faltantes.length}` : '')),
     ...planos().map(s => {
@@ -88,30 +89,15 @@ function notas(cuerpo) {
 }
 on('tiempo', () => { const e = $('#nota-en'); if (e) e.textContent = `En ${reloj(E.t)}`; });
 
-// ---------- detalle y revisión ----------
-
-export function datosDe(sel) {
-  const L = E.d.linea;
-  if (!sel || !L) return null;
-  return {broll: () => L.broll.find(b => b.n === sel.n), corte: () => L.cortes[sel.n], texto: () => L.textos.find(t => t.n === sel.n), gancho: () => L.gancho, efecto: () => L.efectos[sel.n],
-    musica: () => L.musica, capa: () => L.capas[sel.n], faltante: () => L.faltantes.find(f => f.n === sel.n), sub: () => L.subtitulos[sel.n]}[sel.tipo]?.() || null;
-}
-
-function detalle(cuerpo) {
-  const d = datosDe(E.sel);
-  if (!d) return cuerpo.replaceChildren(h('p', {className: 'suave'}, 'Elige algo en la línea del tiempo o en el guion para ver sus datos.'));
-  const pares = {archivo: 'Archivo', clip: 'Toma', texto: 'Texto', que: 'Qué falta', estilo: 'Estilo', tipo: 'Tipo', motivo: 'Motivo', razon: 'Razón', movimiento: 'Movimiento', encuadre: 'Encuadre', zoom: 'Zoom', color: 'Color', sonido: 'Sonido', volumen: 'Volumen'};
-  cuerpo.replaceChildren(h('h3', {}, NOMBRE[E.sel.tipo] + (E.sel.tipo === 'corte' ? ' ' + (E.sel.n + 1) : '')),
-    h('dl', {}, ...(d.inicio !== undefined ? [h('dt', {}, 'Tiempo'), h('dd', {}, `${d.inicio.toFixed(2)} a ${d.fin.toFixed(2)} s`)] : []),
-      ...Object.entries(pares).filter(([k]) => d[k] !== undefined && d[k] !== null && d[k] !== '').flatMap(([k, n]) => [h('dt', {}, n), h('dd', {}, String(d[k]))])));
-}
+// ---------- revisión ----------
 
 let rev = {filas: [], omitido: []}, pide = 0;
 async function revisar() {
   const yo = ++pide;
   try { const r = await api('revision'); if (yo === pide) { rev = r; emitir('revision'); } } catch { /* se intentará en el siguiente cambio */ }
 }
-on('estado', () => { if (E.d.plan) revisar(); });
+let espera;
+on('estado', () => { clearTimeout(espera); if (E.d.plan) espera = setTimeout(revisar, 500); });
 
 function revision(cuerpo) {
   cuerpo.replaceChildren(rev.filas.length ? '' : h('p', {className: 'suave'}, 'Sin avisos.'), ...rev.filas.map(([nivel, tema, msg]) => {
@@ -126,6 +112,5 @@ function revision(cuerpo) {
 export const P = {
   guion: {id: 'guion', nombre: 'Guion', pintar: guion, cuando: ['estado']},
   notas: {id: 'notas', nombre: 'Notas', pintar: notas, cuando: ['estado', 'notas'], cuenta: () => E.d.notas.filter(n => n.estado !== 'resuelta').length},
-  detalle: {id: 'detalle', nombre: 'Detalle', pintar: detalle, cuando: ['estado', 'seleccion']},
   revision: {id: 'revision', nombre: 'Revisión', pintar: revision, cuando: ['estado', 'revision'], cuenta: () => rev.filas.length},
 };

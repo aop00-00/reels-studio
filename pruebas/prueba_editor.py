@@ -2,7 +2,7 @@ import http.client, json, threading, time, unittest
 
 from base import Caso
 import editor, notas
-from comun import RAIZ, escribir, ff, leer
+from comun import escribir, ff, leer
 
 
 class ConServidor(Caso):
@@ -100,6 +100,62 @@ class Servicio(ConServidor):
         from comun import sondear
         v = sondear(copia)["video"]
         self.assertEqual((v["width"], v["height"]), (540, 960))
+
+
+class Guardar(ConServidor):
+    def editar(self, **d):
+        return self.pedir("/api/editar", {"base": self.base, **d})
+
+    def setUp(self):
+        self.plan(broll=[{"archivo": "foto.jpg", "inicio": {"frase": "Llegaba"}, "hasta": {"frase": "gimnasio"}, "motivo": "mostrar", "razon": "x"}])
+        self.base = self.pedir("/api/estado")[1]["base"]
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.foto()
+
+    def test_edita_guarda_y_deshace(self):
+        antes = leer(self.p / "plan.json")
+        r, d = self.editar(op="agregar", datos={"tipo": "texto", "t": 1, "texto": "Hola"})
+        self.assertEqual((r.status, d["elegido"]), (200, {"tipo": "texto", "n": 0}), d)
+        self.assertEqual(leer(self.p / "plan.json")["textos"][0]["texto"], "Hola")
+        r, d = self.editar(plan=antes)  # con la base vieja
+        self.assertEqual((r.status, d["conflicto"]), (409, True))
+        self.base = self.pedir("/api/cambio")[1]["base"]
+        self.assertEqual(self.editar(plan=antes)[0].status, 200)
+        self.assertEqual(leer(self.p / "plan.json"), antes)
+
+    def test_lo_que_no_se_puede_armar_no_se_guarda(self):
+        antes = (self.p / "plan.json").read_bytes()
+        for d in ({"op": "agregar", "datos": {"tipo": "broll", "archivo": "nada.jpg", "t": 1}}, {"op": "nada", "datos": {}},
+                  {"plan": {"cortes": []}}, {"op": "propiedades", "datos": {"tipo": "broll", "n": 0, "cambios": {"zoom": 9}}}, {"version": "../../plan.json"}):
+            r, x = self.editar(**d)
+            self.assertEqual(r.status, 400, d)
+            self.assertTrue(x["error"])
+        self.assertEqual((self.p / "plan.json").read_bytes(), antes)
+
+    def test_versiones(self):
+        de_claude = leer(self.p / "plan.json")
+        self.base = self.editar(op="quitar", datos={"tipo": "broll", "n": 0})[1]["base"]
+        self.assertEqual(self.pedir("/api/versiones", {"nombre": "sin B-roll/.."})[1]["versiones"][0]["nombre"], "sin B-roll")
+        vs = self.pedir("/api/versiones")[1]["versiones"]
+        otra = next(v for v in vs if v["broll"] == 1)
+        r, d = self.editar(version=otra["archivo"])
+        self.assertEqual((r.status, d["plan"]), (200, de_claude))
+        for _ in range(45):
+            self.ed.copiar()
+            escribir(self.p / "plan.json", {**de_claude, "aire": 0.25 + _ / 1000})
+        vs = self.pedir("/api/versiones")[1]["versiones"]
+        self.assertLessEqual(len(vs), editor.VERSIONES + 1)
+        self.assertTrue(any(v["nombre"] for v in vs))
+
+    def test_empezar_sin_plan(self):
+        (self.p / "plan.json").unlink()
+        self.base = self.pedir("/api/estado")[1]["base"]
+        r, d = self.editar(op="empezar")
+        self.assertEqual(r.status, 200, d)
+        self.assertEqual(d["plan"]["cortes"][0]["clip"], "toma.mp4")
 
 
 class Notas(ConServidor):

@@ -525,6 +525,9 @@ def r_originalidad(l, inf):
 
 
 def r_faltantes(l, inf):
+    for d in [*(l.linea.get("textos") or []), l.linea.get("gancho") or {}]:
+        if d.get("texto") in montaje.EJEMPLOS.values():
+            inf.error("textos", f"«{d['texto']}» es el texto de ejemplo del editor: escribe el tuyo o quítalo")
     for d in fichas(l.linea, "faltantes") or []:
         inf.aviso("faltantes", f"FALTA «{d['que']}» entre {d['inicio']:.2f} y {d['fin']:.2f} s: por ahora se ve la cámara")
 
