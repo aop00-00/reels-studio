@@ -13,7 +13,7 @@ from taller import Taller, fuentes
 WEB = RAIZ / "scripts/web"
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
          ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm", ".flac": "audio/flac", ".wav": "audio/wav",
-         ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".ttf": "font/ttf", ".otf": "font/otf"}
+         ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".ttf": "font/ttf", ".otf": "font/otf", ".ico": "image/x-icon"}
 MUSICA = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
 VERSIONES, CADA = 40, 180  # cuántas copias de plan.json se guardan y cada cuántos segundos, como mucho
 OCIO = 30 * 60  # segundos sin una página abierta para cerrarse solo
@@ -401,6 +401,7 @@ class Servidor(ThreadingHTTPServer):
 def hacer_peticion(ed, llave):
     class Peticion(BaseHTTPRequestHandler):
         protocol_version, server_version, sys_version = "HTTP/1.1", "reels", ""
+        CERRADO = "Abre el editor desde el icono de Reels Studio, o con ./reel editor"
 
         def log_message(self, *_):
             pass
@@ -477,7 +478,7 @@ def hacer_peticion(ed, llave):
             if partes[0] == "entrar" and secrets.compare_digest(q.get("k", "").encode(), llave.encode()):
                 return self.responder(302, Location="/", Set_Cookie=f"reels{self.server.server_port}={llave}; HttpOnly; SameSite=Strict; Path=/")
             if not self.permitido():
-                return self.responder(403, "Abre el editor con ./reel editor".encode(), "text/plain; charset=utf-8")
+                return self.responder(403, self.CERRADO.encode(), "text/plain; charset=utf-8")
             self.atender(lambda: self.obtener(partes, q))
 
         do_HEAD = do_GET
@@ -521,21 +522,45 @@ def hacer_peticion(ed, llave):
 
             def hacer():
                 d = json.loads(cuerpo or b"{}")
-                self.json({"/api/nota": ed.poner_nota, "/api/editar": ed.editar, "/api/versiones": ed.versiones, "/api/buscar": ed.buscar, "/api/traer": ed.traer,
-                           "/api/fotos": ed.candidatas, "/api/elegir": ed.elegir_foto, "/api/armar": lambda _: ed.armar()}[self.path](d))
+                self.json(self.acciones()[self.path](d))
             self.atender(hacer)
+
+        def acciones(self):
+            return {"/api/nota": ed.poner_nota, "/api/editar": ed.editar, "/api/versiones": ed.versiones, "/api/buscar": ed.buscar, "/api/traer": ed.traer,
+                    "/api/fotos": ed.candidatas, "/api/elegir": ed.elegir_foto, "/api/armar": lambda _: ed.armar()}
     return Peticion
 
 
-def abierto(f):
-    """Dirección de un editor que ya esté corriendo para este proyecto."""
+def abierto(f, ruta="cambio"):
+    """Dirección de un editor, o de la pantalla de inicio, que ya esté corriendo."""
     try:
         d = json.loads(f.read_text(encoding="utf-8"))
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
-                urllib.request.Request(f"http://127.0.0.1:{int(d['puerto'])}/api/cambio", headers={"Cookie": f"reels{d['puerto']}={d['llave']}"}), timeout=2):
+                urllib.request.Request(f"http://127.0.0.1:{int(d['puerto'])}/api/{ruta}", headers={"Cookie": f"reels{d['puerto']}={d['llave']}"}), timeout=2):
             return f"http://127.0.0.1:{d['puerto']}/entrar?k={d['llave']}"
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def servir(peticion, puerto):
+    for n in (*range(puerto, puerto + 10), 0):
+        try:
+            return Servidor(("127.0.0.1", n), peticion)
+        except OSError:
+            continue
+    fallo("no pude abrir una dirección en esta computadora")
+
+
+def cerrar_solo(servidor, en_uso):
+    def vigilar():
+        while True:
+            antes = time.monotonic()
+            time.sleep(20)
+            if time.monotonic() - antes > 60:  # la computadora estuvo suspendida: la página necesita un momento para volver a llamar
+                time.sleep(90)
+            if not en_uso():
+                return servidor.shutdown()
+    threading.Thread(target=vigilar, daemon=True).start()
 
 
 def editor(a):
@@ -546,24 +571,14 @@ def editor(a):
         if not a.sin_abrir:
             webbrowser.open(url)
         return
-    llave, servidor = secrets.token_urlsafe(24), None
-    for puerto in (*range(a.puerto, a.puerto + 10), 0):
-        try:
-            servidor = Servidor(("127.0.0.1", puerto), hacer_peticion(ed, llave))
-            break
-        except OSError:
-            continue
+    llave = secrets.token_urlsafe(24)
+    servidor = servir(hacer_peticion(ed, llave), a.puerto)
     escribir(registro, {"puerto": servidor.server_port, "llave": llave, "pid": os.getpid()})
     url = f"http://127.0.0.1:{servidor.server_port}/entrar?k={llave}"
     print(f"Editor de {a.nombre}: {url}\nCtrl+C para cerrarlo. Se cierra solo tras {OCIO // 60} minutos sin la página abierta.", flush=True)
     if not a.sin_abrir:
         webbrowser.open(url)
-
-    def vigilar():
-        while time.monotonic() - ed.visto < OCIO or ed.render["estado"] == "armando":
-            time.sleep(20)
-        servidor.shutdown()
-    threading.Thread(target=vigilar, daemon=True).start()
+    cerrar_solo(servidor, lambda: time.monotonic() - ed.visto < OCIO or ed.render["estado"] == "armando")
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

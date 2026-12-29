@@ -25,7 +25,7 @@ export async function api(ruta, cuerpo) {
   try {
     r = await fetch('/api/' + ruta, cuerpo === undefined ? {} : {method: 'POST', headers: {'X-Reels': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(cuerpo)});
   } catch {
-    throw Object.assign(new Error('El editor se cerró. Ábrelo otra vez con ./reel editor'), {cerrado: true});
+    throw Object.assign(new Error('Se cerró el programa. Ábrelo otra vez con el icono de Reels Studio'), {cerrado: true});
   }
   const d = await r.json().catch(() => ({error: `respuesta ${r.status}`}));
   if (!r.ok) throw Object.assign(new Error(d.error), d);

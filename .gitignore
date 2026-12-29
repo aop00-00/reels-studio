@@ -3,6 +3,7 @@ node_modules/
 bin/
 modelos/
 __pycache__/
+.inicio/
 # Material y datos personales: nunca van al repositorio
 proyectos/*
 !proyectos/.gitkeep

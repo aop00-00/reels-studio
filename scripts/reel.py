@@ -3,7 +3,7 @@ import argparse, os, shutil, subprocess, sys
 from pathlib import Path
 
 from comun import AUTO_EDITOR, FFS, FPS, RAIZ, VIDEO, clips, correr, dentro, escribir, existente, fallo, ff, leer, proyecto, sondear
-import aprobados, biblioteca, control, diagnostico, editor, frases, fotos, montaje, notas, portada, respaldo, tipografias, voz  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
+import aprobados, biblioteca, control, diagnostico, editor, frases, fotos, inicio, montaje, notas, portada, respaldo, tipografias, voz  # lo pesado (numpy, modelos, PIL) se carga dentro de cada función
 
 
 def nuevo(a):
@@ -64,8 +64,9 @@ def transcribir(a):
     marca = leer(RAIZ / "marca/marca.json")
     modelo = WhisperModel(str(RAIZ / "modelos/whisper-turbo"), device="cpu", compute_type="int8", cpu_threads=6)
     md = [f"# Transcripción: {a.nombre}", ""]
-    for c in clips(p):
-        info = sondear(c)
+    tomas = [(c, sondear(c)) for c in clips(p)]
+    total, antes = sum(i["dur"] for _, i in tomas) or 1, 0
+    for c, info in tomas:
         md += [f"## {c.name} ({info['dur']:.1f} s)", ""]
         palabras, segmentos = [], []
         if info["audio"]:
@@ -77,12 +78,15 @@ def transcribir(a):
                 suyas = [{"t": w.word.strip(), "i": round(w.start, 3), "f": round(w.end, 3)} for w in s.words]
                 palabras += suyas
                 segmentos.append((suyas, s))
+                if a.avance:
+                    print(f"AVANCE {min(0.99, (antes + s.end) / total):.3f}", flush=True)
             voz.ajustar(palabras, audio)
             md += [f"- [{(ps[0]['i'] if ps else s.start):.2f} - {(ps[-1]['f'] if ps else s.end):.2f}] {s.text.strip()}" for ps, s in segmentos]
         if not palabras:
             md.append("- (sin voz)")
         escribir(p / "trabajo" / f"{c.stem}.palabras.json", palabras)
         md.append("")
+        antes += info["dur"]
     (p / "transcripcion.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
 
@@ -198,13 +202,13 @@ def main():
     ap = argparse.ArgumentParser(prog="reel", description=__doc__)
     s = ap.add_subparsers(required=True)
     x = s.add_parser("nuevo", help="crear proyecto con uno o más videos"); x.add_argument("nombre"); x.add_argument("videos", nargs="+"); x.add_argument("--descargar", action="store_true", help="permite leer videos de Google Drive, lo que los descarga"); x.set_defaults(f=nuevo)
-    x = s.add_parser("transcribir", help="voz a texto con tiempos por palabra"); x.add_argument("nombre"); x.add_argument("--idioma", default="es"); x.set_defaults(f=transcribir)
+    x = s.add_parser("transcribir", help="voz a texto con tiempos por palabra"); x.add_argument("nombre"); x.add_argument("--idioma", default="es"); x.add_argument("--avance", action="store_true", help=argparse.SUPPRESS); x.set_defaults(f=transcribir)
     x = s.add_parser("silencios", help="versión sin silencios de un clip (auto-editor)"); x.add_argument("nombre"); x.add_argument("clip"); x.add_argument("--margen", default="0.15s"); x.add_argument("--rehacer", action="store_true", help="reemplaza la versión anterior"); x.set_defaults(f=silencios)
     x = s.add_parser("armar", help="render según plan.json y revisión"); x.add_argument("nombre"); x.add_argument("--borrador", action="store_true"); x.add_argument("--simular", action="store_true", help="valida el plan sin renderizar: linea.json y control"); x.set_defaults(f=armar)
     x = s.add_parser("revisar", help="revisar un mp4"); x.add_argument("archivo", type=Path); x.set_defaults(f=revisar)
     x = s.add_parser("lista", help="estado de los proyectos"); x.set_defaults(f=lista)
     x = s.add_parser("probar", help="pruebas automáticas del programa, tras cambiar algo en scripts/"); x.add_argument("parte", nargs="?", help="solo una: montaje, archivos..."); x.set_defaults(f=probar)
-    for m in (editor, notas, frases, portada, diagnostico, biblioteca, fotos, control, tipografias, respaldo):
+    for m in (inicio, editor, notas, frases, portada, diagnostico, biblioteca, fotos, control, tipografias, respaldo):
         m.registrar(s)
     a = ap.parse_args()
     a.f(a)

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reels Studio</title>
+<link rel="icon" href="/web/icono.ico">
+<link rel="stylesheet" href="/web/estilo.css">
+<link rel="stylesheet" href="/web/inicio.css">
+<script type="module" src="/web/inicio.js"></script>
+</head>
+<body class="inicio">
+<header>
+  <img src="/web/icono.ico" alt="" width="22" height="22"><strong>Reels Studio</strong>
+  <span class="hueco"></span>
+  <a class="boton" id="taller" href="/taller" target="_blank" title="Planea el guion y la lista de tomas antes de grabar" hidden>Taller AOP</a>
+  <button id="nuevo" class="fuerte">Nuevo Reel</button>
+</header>
+<div id="contenido">
+  <p id="problema" class="franja malo" role="alert" hidden></p>
+  <div id="tarea" class="franja" role="status" hidden></div>
+  <div id="proyectos"></div>
+</div>
+<dialog id="dialogo"></dialog>
+<div id="avisos" aria-live="polite"></div>
+</body>
+</html>

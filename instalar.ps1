@@ -124,5 +124,8 @@ if ($SinModelos) {
 }
 & $python scripts/reel.py diagnostico --completar
 if ($LASTEXITCODE -ne 0) { Parar 'corrige lo que dice FALTA y vuelve a ejecutar instalar.cmd' }
+& $python scripts/reel.py icono
+$abrir = if ($LASTEXITCODE -eq 0) { 'con el icono de tu escritorio' } else { 'escribiendo aquí .\reel inicio (no se pudo poner el icono en el escritorio)' }
 Write-Host ''
-Write-Host 'LISTO. Cierra y abre Claude Code en esta carpeta, y pídele: «edita este video», con la ruta de tu toma.' -ForegroundColor Green
+Write-Host "LISTO. Abre Reels Studio $abrir. Para editar con Claude, cierra y abre Claude Code en esta carpeta." -ForegroundColor Green
+exit 0

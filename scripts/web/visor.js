@@ -330,7 +330,7 @@ on('estado', () => {
   lienzo.hidden = !L;
   v.hidden = !!L;
   if (!L) {
-    v.textContent = E.d.error ? 'El plan todavía no se puede armar:\n\n' + E.d.error : E.d.plan ? '' : 'Este proyecto aún no tiene plan.json.';
+    v.textContent = E.d.error ? 'El plan todavía no se puede armar:\n\n' + E.d.error : E.d.plan ? '' : 'Todavía no hay montaje.\n\nElige tus frases en la pestaña Tomas y pulsa «Empezar», o pídele a Claude el guion visual.';
     if (E.tocando) tocar(false);
     return;
   }

@@ -16,7 +16,7 @@ Un editor de Reels para tu marca personal, gratis y en tu computadora. Le das a 
 
 1. Guarda esta carpeta en un lugar normal, por ejemplo `C:\reels-studio`. No en OneDrive ni en Google Drive: subirían cada video.
 2. Haz doble clic en `instalar.cmd`. Te dice qué programas faltan (Git, Python y FFmpeg) y pregunta antes de instalarlos. Luego descarga cerca de 2 GB: tarda según tu conexión.
-3. Cuando diga **LISTO**, cierra y abre Claude Code en esta carpeta.
+3. Cuando diga **LISTO** tendrás el icono **Reels Studio** en el escritorio. Cierra y abre Claude Code en esta carpeta.
 
 Si algo se corta, vuelve a hacer doble clic: sigue donde iba y no toca tus proyectos.
 
@@ -24,10 +24,12 @@ Las animaciones de rótulos son opcionales. El instalador pregunta, y puedes agr
 
 ## Tu primer Reel
 
-1. En Claude Code escribe: «Edita este video», con la ruta de tu toma. Puedes dar varias.
-2. Claude transcribe, mira las tomas y te muestra el guion visual. Dile qué cambiar, o que siga.
-3. Pídele «abre el editor». Se abre en tu navegador, solo en tu computadora.
-4. Cuando te guste, pide el video final. Queda en `proyectos/<nombre>/salida/`, con la portada y los créditos.
+1. Doble clic en el icono **Reels Studio**. Se abre en tu navegador, solo en tu computadora.
+2. **Nuevo Reel**: ponle nombre y elige tus videos. Se transcriben solos; puede tardar varios minutos.
+3. **Copiar mensaje para Claude** y pégalo en Claude Code. Mira las tomas y te muestra el guion visual: dile qué cambiar, o que siga. Si prefieres empezar tú, **Abrir editor** y elige tus frases en **Tomas**.
+4. Ajusta en el editor y arma borradores. Cuando te guste, pídele a Claude el video final. Queda en `proyectos/<nombre>/salida/`, con la portada y los créditos.
+
+También puedes saltarte el icono y escribirle a Claude: «Edita este video», con la ruta de tu toma.
 
 ## El editor
 
@@ -58,6 +60,7 @@ Dice qué falta y cómo arreglarlo. También puedes pedirle a Claude: «revisa l
 
 | Qué pasa | Qué hacer |
 |---|---|
+| No está el icono en el escritorio | `.\reel icono` |
 | No encuentra FFmpeg o Python recién instalados | Cierra y abre la terminal y Claude Code, o reinicia |
 | Arma lento y tienes tarjeta NVIDIA | Actualiza su controlador; FFmpeg 9 pide el 610 o más nuevo |
 | Faltan los modelos | `.\reel diagnostico --completar` |

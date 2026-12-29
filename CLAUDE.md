@@ -33,6 +33,9 @@ Son sus reglas aprobadas. Lo que corrija se anota en `marca/estilo-notas.md` y s
 
 Otros: `./reel control <proyecto>`, `./reel repetidas <proyecto>` (frases dichas más de una vez, para elegir toma), `./reel lista`, `./reel revisar <mp4>` (la hoja queda en `salida/` o en `revisiones/`), `./reel silencios <proyecto> <clip>` (crea `<clip>_ritmo.mp4` sin silencios; transcribir después; `--rehacer` la reemplaza), `./reel respaldar <carpeta>` (zip con planes, transcripciones y créditos, sin videos: git no guarda `proyectos/`), `./reel probar` (pruebas automáticas; correrlas tras cambiar algo en `scripts/`).
 
+## Pantalla de inicio
+El usuario entra con el icono «Reels Studio» de su escritorio (`./reel icono` lo pone de nuevo). Abre `./reel inicio`: sus proyectos, uno nuevo con sus videos, la transcripción y las puertas al editor y al taller AOP. Lo que hace es lo mismo que `nuevo`, `transcribir` y `editor`; el guion visual sigue siendo de Claude. Si el usuario pega un mensaje que empieza con «En Reels Studio, trabaja en el proyecto…», el proyecto ya está creado y transcrito: seguir desde mirar las tomas. Los registros quedan en `.inicio/`, que se puede borrar.
+
 ## Editor en el navegador
 `./reel editor <proyecto>` abre el Reel en `127.0.0.1`, sin internet: vista previa, línea del tiempo, guion en tarjetas, notas y revisión. Ejecutarlo en segundo plano y darle al usuario la dirección que imprime (lleva una llave: no publicarla). Se cierra solo tras 30 minutos sin la página abierta. `--sin-abrir` no abre el navegador.
 - Trabaja sobre el mismo `plan.json`: si Claude lo cambia, la página se actualiza sola.
